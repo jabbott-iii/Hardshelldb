@@ -15,12 +15,13 @@
 - [ ] Every acceptance criterion of the task is met
 - [ ] The task's `Verify` commands ran, with their results above
 - [ ] `cargo --locked xtask ci` passes
-- [ ] The subsystem spec, `docs/sql-reference.md`, and `docs/decisions.md` are updated where behavior, SQL, or a decision changed
-- [ ] A storage change answers the storage change review checklist in `docs/04-quality.md`
+- [ ] The documents that "Documentation" in `CONTRIBUTING.md` lists for this kind of change are updated
+- [ ] A storage, parser, SQL, or dependency change answers its checklist in "Review checklists" in `docs/04-quality.md`
 - [ ] The roadmap box is ticked only if everything above holds
 
 ## Not run, and left for later
 
 <!-- Checks you couldn't run and why (for example, one that needs another OS),
      assumptions, residual risks, and follow-up work. A break in the
-     `hardshelldb` API or the file format names the ADR that records it. -->
+     `hardshellite` API, the file format, or supported SQL behavior names
+     the ADR that records it. -->

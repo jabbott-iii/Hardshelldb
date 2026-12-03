@@ -31,6 +31,16 @@ body:
         - "Windows, aarch64"
     validations:
       required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: "Part"
+      description: "The part of hardshellDB that shows the problem."
+      options:
+        - "hardshellite (the embedded library)"
+        - "hardshell (the shell)"
+        - "hardshelldb (the server)"
+        - "Documentation, or something else"
   - type: input
     id: os-version
     attributes:
