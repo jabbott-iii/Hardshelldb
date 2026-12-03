@@ -71,7 +71,9 @@ Coverage (`cargo xtask coverage`, M0.10) reports line and branch coverage. The f
 ## Continuous integration
 
 Today, only CodeQL code scanning runs (`.github/workflows/codeql.yml`), on every push and pull
-request to `main` and once a week, on the Rust code and the workflows.
+request to `main` and once a week, on the Rust code and the workflows. The release workflow
+(`.github/workflows/release.yml`) runs only for a version tag; it checks rustfmt, Clippy, and the
+tests before it publishes, as "Publishing the crates" in `docs/05-release.md` describes.
 
 M0.8 adds a CI workflow that runs, on all six targets in `docs/03-platforms.md`:
 

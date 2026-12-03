@@ -20,6 +20,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+# The project's own tool, and crates.io's `xtask` belongs to someone else
+# (ADR-0022), so it is never published.
+publish = false
 
 [lints]
 workspace = true

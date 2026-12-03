@@ -71,6 +71,37 @@ locally and in CI on all six targets, before any engine code exists.
     `cargo clippy --workspace --all-targets --locked -- -D warnings` (expect success and no
     warnings)
 
+- [ ] **M0.11 — release: publish the crates from a version tag**
+  - Note (2026-12-02): the user asked for this task, to reserve the crate names on crates.io
+    before anyone else takes them (ADR-0022). That day all 14 `hardshell*` names were unused, and
+    `xtask` belonged to another owner, so `xtask` isn't published.
+  - Note: the 14 placeholder crates pass `cargo publish --workspace --dry-run`, each with its
+    README and `LICENSE`. `make release` was tried in a scratch repository with a local remote:
+    it refused each bad case, then tagged and pushed. The workflow's publish loop was run against
+    stub `cargo` and `curl` commands that limit new crates as crates.io does: it published all 14
+    in 10 attempts, with no crate tried twice.
+  - ⏳ needs the maintainer: the steps in "Setting it up, once" in `docs/05-release.md`, then
+    `make release VERSION=v0.1.0` on the `main` commit that holds this task, and the workflow's
+    run (expect 14 crates at 0.1.0 on crates.io, about 90 minutes after the tag). Then tick this
+    box, list the crates under **Published crates** in `.claude/rules/rust.md`, and add 0.1.0 to
+    the supported versions in `SECURITY.md`.
+  - Depends: M0.1
+  - Do:
+    - Give each package except `xtask` a README, a copy of `LICENSE`, and the crates.io metadata
+      in `.claude/rules/rust.md`, and mark `xtask` `publish = false`.
+    - Add `.github/workflows/release.yml` and the root `Makefile`, as "Publishing the crates" in
+      `docs/05-release.md` describes.
+  - Accept:
+    - `cargo publish --workspace --dry-run --locked` packages and verifies 14 crates, and each
+      package lists its `README.md` and `LICENSE`.
+    - `make release` refuses a missing or wrong `VERSION`, a `HEAD` that isn't on the remote's
+      `main`, and a tag that the remote already has; otherwise it tags `HEAD` and pushes the tag.
+    - A pushed `v*` tag publishes every crate, waiting out crates.io's limit on new crates.
+  - Verify: `cargo publish --workspace --dry-run --locked` (expect 14 packages, each verified);
+    `cargo package --list -p <crate>` (expect `README.md` and `LICENSE`);
+    `make release VERSION=v0.1.0 DRY_RUN=1` on `main` (expect the checks to pass and the tag and
+    push to be printed); the workflow's run for `v0.1.0` (expect 14 crates on crates.io at 0.1.0)
+
 - [ ] **M0.2 — core: errors and SQLSTATE codes**
   - Depends: M0.1
   - Do:
@@ -115,6 +146,8 @@ locally and in CI on all six targets, before any engine code exists.
   - Note (from M0.1): until this task builds them, `xtask` is an empty binary, so
     `cargo --locked xtask ci` exits with status 0 without checking anything. Don't count that
     exit status as a pass.
+  - Note (from M0.11): the 14 published packages each carry a copy of the root `LICENSE`
+    (ADR-0022), and nothing checks yet that the copies match it.
   - Depends: M0.1
   - Do:
     - Build the checks in `docs/subsystems/xtask.md`: `deps`, `layers`, `unsafe-audit`,
@@ -157,6 +190,9 @@ locally and in CI on all six targets, before any engine code exists.
     `cargo test -p hardshell-bench --locked` (expect the regression-detection test to pass)
 
 - [ ] **M0.8 — ci: CI workflow on Linux, macOS, and Windows**
+  - Note (from M0.11): until CI exists, the gate job in `.github/workflows/release.yml` runs
+    rustfmt, Clippy, and the tests itself. Once `ci.yml` runs the full gate, the release gate can
+    check instead that CI passed on the tagged commit, as Nadir's does.
   - Depends: M0.5, M0.6
   - Do:
     - Add `.github/workflows/ci.yml` as "Continuous integration" in `docs/04-quality.md`
@@ -1398,6 +1434,8 @@ the API is reviewed, and a release candidate builds, installs, and runs on all s
     --workspace --locked` (expect both to pass)
 
 - [ ] **M14.6 — release: release pipeline**
+  - Note (from M0.11): `.github/workflows/release.yml` already publishes the crates to crates.io
+    from a `v*` tag (ADR-0022); this task adds the binaries' archives and checksums to it.
   - Depends: M0.8, M12.6
   - Do:
     - Build the release workflow in "Packaging" and "Release checklist" in

@@ -99,7 +99,7 @@
     "name": "Releases",
     "area": "release",
     "summary": "hardshellDB 1.0 will freeze file format version 1 and ship the library on crates.io and the two binaries for six targets, with checksums.",
-    "tasks": ["M14.1", "M14.6", "M14.8"],
+    "tasks": ["M0.11", "M14.1", "M14.6", "M14.8"],
     "ticked": []
   },
   {

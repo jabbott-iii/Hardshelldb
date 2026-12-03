@@ -14,6 +14,7 @@ vulnerability, and what is in and out of scope for reports, is in `SECURITY.md`.
 | The host's files | SQL must not read or write files other than the database's own, except through privileges granted for that purpose |
 | Availability | One bad input or one client must not crash, hang, or exhaust the process |
 | Server credentials | Password verifiers and TLS private keys must not leak (M11.9) |
+| The crates on crates.io | Users who add a `hardshell*` crate must get the code this repository published, from a tag the maintainer pushed |
 
 ## Who and what is untrusted
 
@@ -70,6 +71,7 @@ engine), the operator who writes `hardshelldb.conf`, the OS, the Rust toolchain,
 | A local user reads database files or keys | The server creates its data directory and files readable only by its own OS user; M12.6 documents the permissions | M11.3, M12.6 |
 | A compromised dependency ships malicious code | No third-party crates; `cargo xtask deps`; actions pinned by SHA (ADR-0004) | M0.5, M0.8 |
 | A known vulnerability goes unnoticed in the code | CodeQL code scanning with the `security-extended` queries on every change | `.github/workflows/codeql.yml` |
+| A stolen crates.io token, or a tag pushed by someone else, publishes a malicious version | The token is limited to publishing `hardshell*` crates, and only jobs that run for a `v*` tag can read it; a tag ruleset lets only the maintainer create `v*` tags and blocks moving or deleting them (ADR-0022, "Publishing the crates" in `docs/05-release.md`) | M0.11 |
 
 ## Out of scope
 

@@ -57,7 +57,8 @@ so they can fill them in.
   thread per connection under a hard connection limit (ADR-0015)
 - **Public API:** [FILL IN: crates whose public API other code depends on, and how breaking
   changes are caught, for example `cargo semver-checks`, or "none"]
-- **Published crates:** none yet. hardshellDB has no releases (`SECURITY.md`)
+- **Published crates:** none yet. The first `make release VERSION=v0.1.0` publishes every
+  package except `xtask` at 0.1.0, as placeholders that reserve the names (ADR-0022, M0.11)
 - **Design docs:** `docs/subsystems/<name>.md`, one for each crate, named without the
   `hardshell-` prefix (`api.md` for `hardshellite`, `server.md` for `hardshelldb`)
 - **Test layout:** unit tests beside the code; integration tests in each crate's `tests/`; SQL

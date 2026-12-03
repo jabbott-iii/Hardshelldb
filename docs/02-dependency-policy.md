@@ -50,5 +50,6 @@ anything" says. A third-party row would also name its approval and its wrapping 
 | An async runtime | Not needed | — | ADR-0015 |
 | Mutation testing and public-API break checks | Undecided: `cargo-mutants` and `cargo-semver-checks` are third party | — | Backlog |
 | GitHub Actions: checkout and CodeQL | Platform: `actions/checkout` and `github/codeql-action`, pinned by SHA | `.github/workflows/` | — |
+| Publishing the crates to crates.io | Platform: `cargo publish` with a crates.io API token, and the toolchain installed with rustup; no publishing or toolchain action | `.github/workflows/release.yml` | ADR-0022, M0.11 |
 
 Add a row whenever a task decides how a need is met, in the same change as the decision.

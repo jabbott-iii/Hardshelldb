@@ -96,6 +96,7 @@ None of these exists until its task lands. Check that a command exists before re
 | `cargo xtask diff-pg` | Differential tests against PostgreSQL, through `psql` | M9.6 |
 | `cargo xtask concurrency --runs N` | Concurrency campaigns with a serializability checker | M13.6 |
 | `cargo xtask campaign --hours H` | Long runs of every fuzz target and crash workload | M14.4 |
+| `make release VERSION=vX.Y.Z [DRY_RUN=1]` | Tags `HEAD` and pushes the tag, which publishes the crates to crates.io; the maintainer runs it, never an agent | M0.11 |
 
 ## Definition of done
 

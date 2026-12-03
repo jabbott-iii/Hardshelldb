@@ -44,6 +44,9 @@ edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/jabbott-iii/hardshellDB"
+# What crates.io shows for the 14 published packages (ADR-0022).
+keywords = ["database", "sql", "postgresql", "embedded-database"]
+categories = ["database-implementations"]
 
 # Every member inherits these with `[lints] workspace = true`. They warn, and the
 # full gate turns warnings into errors (`clippy -- -D warnings`).

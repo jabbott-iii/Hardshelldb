@@ -22,3 +22,8 @@
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
+
+// The README's examples are compiled as doc tests too.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

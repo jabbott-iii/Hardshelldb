@@ -570,3 +570,60 @@ removed plan, whose records are in Git history at `5140b23^:docs/decisions.md`.
 - **Alternatives considered:** a new protocol (no existing clients); protocol 3.2 only (shuts out
   older clients).
 - **Revisit when:** a supported client requires protocol 3.2.
+
+## ADR-0022 — Reserve the crate names on crates.io now, published from a version tag
+
+- **Status:** Accepted
+- **Date:** 2026-12-02
+- **Context:**
+  - On 2026-12-02 the user asked to publish every crate to crates.io at version 0.1.0, even
+    though the crates hold no code yet, so that nobody else takes the names first. They asked for
+    a workflow that publishes when a tag is pushed, and for a `Makefile` like Nadir's whose
+    `make release VERSION=v0.1.0` pushes that tag.
+  - On 2026-12-02, crates.io's API reported all 14 `hardshell*` package names as unused, and
+    `xtask` as owned by someone else.
+  - The plan in `docs/05-release.md` published only `hardshellite` and the library crates it
+    depends on, and only from M14.6. `.claude/rules/rust.md` gives each published crate a README
+    and its license files.
+  - crates.io takes 5 new crates at once, then one every 10 minutes, as Nadir's release workflow
+    found. Its trusted publishing (short-lived tokens issued to a CI job) can't create a crate,
+    and its GitHub action, `rust-lang/crates-io-auth-action`, is third party under
+    `.claude/rules/dependencies.md`.
+  - RFC 3463, the draft of crates.io's terms of use, forbids content that only reserves a name
+    "for a prolonged period of time" without genuine functionality or significant development
+    activity, and lets the crates.io team delete such crates. A version can be yanked but not
+    unpublished.
+- **Decision** (the user asked for this on 2026-12-02):
+  - Publish all 14 packages except `xtask`, which has `publish = false`, at 0.1.0 as
+    placeholders. Each has its own `README.md`, which says what the crate will be and links to its
+    spec and the roadmap, a copy of the root `LICENSE`, and the crates.io metadata in
+    `.claude/rules/rust.md`.
+  - `.github/workflows/release.yml` publishes on a pushed tag `v<version>`. A gate job checks that
+    the tag names the workspace's version and is on `main`, and runs rustfmt, Clippy, and the
+    tests. A crates job then runs `cargo publish --workspace --locked` with a crates.io API token
+    from the `crates-io` environment, skipping the crates that crates.io already has and waiting
+    out its limit on new crates.
+  - The root `Makefile`, copied from Nadir's, checks what the gate will, then tags `HEAD` and
+    pushes the tag. Only the maintainer runs it; agents never tag or push.
+- **Consequences:**
+  - Good: the names are hardshellDB's once the first release runs, and every later version
+    publishes the same way.
+  - Good: the workflow uses no action but `actions/checkout`, and the token can reach only jobs
+    that run for a `v*` tag.
+  - Bad: crates.io may treat placeholders as name squatting if development stalls, and delete
+    them. Steady roadmap work, and the README in each crate, are the defense.
+  - Bad: a published version is permanent, and the first release waits about 90 minutes on
+    crates.io's limit.
+  - Bad: 14 copies of `LICENSE`, which nothing yet checks against the root file.
+  - Bad: the crates.io token is a long-lived secret until trusted publishing replaces it.
+  - Follow-up: the maintainer sets up the environment, the token, and the tag ruleset
+    ("Publishing the crates" in `docs/05-release.md`), then runs `make release VERSION=v0.1.0`
+    (M0.11). M0.8's CI replaces the gate's own checks; M14.6 adds the binaries' archives to the
+    workflow.
+- **Alternatives considered:** publish only `hardshellite` and its library crates, as planned
+  (leaves the names `hardshell`, `hardshelldb`, `hardshell-wire`, and `hardshell-bench` open);
+  publish by hand from a laptop (no record of what was published, and the token sits on the
+  laptop); wait until each crate has code (the names may be taken); trusted publishing from the
+  start (it can't create crates, and its action is third party).
+- **Revisit when:** crates.io flags or deletes a placeholder, crates.io's trusted publishing can
+  create new crates, or M14.6 builds the full release workflow.
