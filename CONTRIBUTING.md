@@ -67,7 +67,7 @@ library and `nadir-core`, which Cargo downloads.
 
 | Command | What it does | From |
 | :- | :- | :- |
-| `cargo --locked xtask ci` | The full PR gate: fmt, clippy, tests, and the project checks | M0.5 |
+| `cargo --locked xtask ci` | The full gate for a pull request: rustfmt, Clippy, the tests, the API docs, and the project checks | M0.5 |
 | `cargo xtask fuzz-smoke --secs 60 [--target T]` | Mutation fuzzing of the parsers and decoders | M0.6 |
 | `cargo xtask bench [filter]` | Benchmarks against the stored baseline and the budgets | M0.7 |
 | `cargo xtask docs` | Checks the roadmap, the decision log, and the feature list | M0.9 |
@@ -108,8 +108,8 @@ command.
   codes, never message text.
 - A new parser or decoder registers a fuzz target with seeds in
   `fuzz/corpus/<target>/`.
-- A storage change answers the "Storage change review checklist" in
-  `docs/04-quality.md`.
+- A storage change answers the "Storage changes" checklist in "Review
+  checklists" in `docs/04-quality.md`.
 
 ## Documentation
 
