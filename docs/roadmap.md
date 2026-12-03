@@ -48,6 +48,9 @@ locally and in CI on all six targets, before any engine code exists.
       `docs/05-release.md`.
     - Add `rust-toolchain.toml` and `.cargo/config.toml` with the `xtask` alias. Fill **Crates**,
       **Toolchain**, and **Lint configuration** in `.claude/rules/rust.md`.
+    - Add a `cargo` entry to `.github/dependabot.yml`, shaped like its `github-actions` entry,
+      with the `build` commit prefix, so Dependabot proposes `nadir-core` updates once M0.4 adds
+      it. Leave `rust-toolchain` out: a person chooses each toolchain bump.
   - Accept:
     - The workspace builds and its (empty) tests pass on Linux with no warnings.
     - Each package's dependencies match its row of the dependency matrix, checked by hand until

@@ -1,7 +1,8 @@
 version: 2
 updates:
-  # GitHub Actions only, as roadmap task M0.8 says: hardshellDB has no
-  # third-party crates to update, and a person chooses each toolchain bump.
+  # GitHub Actions only, until roadmap task M0.1 creates the Cargo workspace
+  # and adds a `cargo` entry, for `nadir-core` (ADR-0004). A person chooses
+  # each toolchain bump, so `rust-toolchain` stays out.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
