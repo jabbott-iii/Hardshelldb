@@ -36,10 +36,11 @@ so they can fill them in.
   and `cargo test --workspace --locked`]
 - **Lint configuration:** [FILL IN: where lints are set, for example `[workspace.lints]` in the
   root `Cargo.toml`, plus `clippy.toml`]
-- **Dependency policy:** `dependencies.md` in this folder. No third-party crate is approved
-- **Unsafe policy:** forbidden everywhere. An exception needs the user's approval and an accepted
-  architecture decision record (ADR) first; `CONTRIBUTING.md` and `SECURITY.md` foresee one for
-  the OS layer and one for a counting allocator in a crate's `tests/`
+- **Dependency policy:** `dependencies.md` in this folder. No third-party crate is approved, and
+  `nadir-core` 0.4 is the one first-party crate planned (ADR-0004)
+- **Unsafe policy:** forbidden everywhere, with `#![forbid(unsafe_code)]` in every crate and no
+  planned exception (ADR-0005). An exception needs the user's approval, a benchmark that shows
+  what it gains, and a new accepted architecture decision record (ADR) first
 - **Untrusted input:** none yet, because no code exists. `SECURITY.md` names the input to treat as
   hostile: SQL text, database and WAL files, CSV imports, and wire-protocol messages. Each module
   that reads one belongs here, with where its limits are defined
@@ -47,17 +48,18 @@ so they can fill them in.
   variant mapped to a PostgreSQL SQLSTATE code; no `unwrap()` in library code, and
   `expect("why")` only for true invariants ("Coding conventions" in `CONTRIBUTING.md`)
 - **Logging:** library crates never print to stdout or stderr. They report diagnostics through
-  the project's own log macros, which don't exist yet ("Coding conventions" in
-  `CONTRIBUTING.md`)
+  `hardshell_core::log`, a hook that stays silent until the application installs a callback
+  (ADR-0004, built in M0.4). The `hardshell` shell and the `hardshelldb` server install
+  `nadir-core`'s logger as that callback
 - **Languages:** English only. No user-facing text exists yet, and clients get a SQLSTATE code
   with each error
-- **Concurrency:** [FILL IN: the threading and async model, for example `std::thread::scope`
-  only, or `tokio` with the multi-threaded runtime, or "none"]
+- **Concurrency:** synchronous code on `std` threads, with no async runtime; the server runs one
+  thread per connection under a hard connection limit (ADR-0015)
 - **Public API:** [FILL IN: crates whose public API other code depends on, and how breaking
   changes are caught, for example `cargo semver-checks`, or "none"]
 - **Published crates:** none yet. hardshellDB has no releases (`SECURITY.md`)
-- **Design docs:** [FILL IN: where each crate's design is written up, for example
-  `docs/subsystems/<crate>.md`, or "none"]
+- **Design docs:** `docs/subsystems/<name>.md`, one for each crate, named without the
+  `hardshell-` prefix (`api.md` for `hardshellite`, `server.md` for `hardshelldb`)
 - **Test layout:** unit tests beside the code; integration tests in each crate's `tests/`; SQL
   behavior in `tests/slt/<area>/<feature>.slt`, matched by SQLSTATE codes, never message text;
   and fuzz seeds in `fuzz/corpus/<target>/` ("Tests" in `CONTRIBUTING.md`). None exist yet

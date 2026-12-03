@@ -30,9 +30,8 @@ branches".
 - **Coverage exclusions:** none
 - **Mutation command:** none. `cargo mutants` is a third-party tool, and `dependencies.md`
   allows one only after the user approves it
-- **Performance budgets:** [FILL IN: the limits the performance tests enforce, with the hardware
-  they are measured on and where the benchmarks live, for example "parse a 1 MB file in under 10
-  ms on the CI runner, in `benches/parse.rs`", or "none"]
+- **Performance budgets:** the budgets in "Budgets" in `docs/00-overview.md`, measured on the
+  reference machine that M0.7 records, and enforced by `cargo xtask bench` from M0.7
 - **Security checks:** CodeQL code scanning with the `security-extended` queries, on the Rust
   code and the workflows, on every push and pull request to `main` and once a week
   (`.github/workflows/codeql.yml`). No fuzz targets or hostile-input tests exist yet; the input

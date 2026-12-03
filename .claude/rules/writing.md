@@ -22,8 +22,9 @@ so they can fill them in.
   skills in `.claude/`; Rust doc comments (`///` and `//!`), code comments, and the errors, log
   messages, and help text in the Rust code; comments in the Cargo manifests; commit messages; and
   pull request descriptions
-- **Project name:** hardshellDB. The crate and binary names (`hardshelldb`, `hardshell`, and
-  `hardshelld`) are lowercase and always in code formatting
+- **Project name:** hardshellDB. The crate and binary names (`hardshellite`, the embedded
+  library; `hardshell`, the shell; and `hardshelldb`, the server) are lowercase and always in
+  code formatting
 - **Names to spell exactly:** `psql`, rustup, rustc, rustfmt, Clippy, Miri, MSVC, Xcode, Apple
   silicon, SQLSTATE, B+tree, sqllogictest, CodeQL, Dependabot, and the Apache License 2.0
 - **Specialty:** how database engines work inside: pages and the buffer pool, B+trees,

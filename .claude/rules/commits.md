@@ -22,17 +22,16 @@ so they can fill them in. Until **Git access** is filled in, treat it as "read-o
 - **Push effect:** a push to `main`, or a pull request to it, runs CodeQL code scanning on the
   Rust code and the workflows (`.github/workflows/codeql.yml`). Nothing builds, deploys, or
   publishes
-- **Scopes:** [FILL IN: the lowercase scope names this repository uses, for example folder or
-  crate names such as `core` and `cli`, site areas such as `posts` and `css`, and `claude` for
-  `.claude/`]
-- **Changes that travel together:** [FILL IN: changes that must share one commit here, for
-  example a post and the data entry it needs, or a roadmap task's code, tests, and ticked
-  checkbox, or "none"]
-- **Task IDs:** [FILL IN: how a summary line names a tracked task, for example "end the summary
-  with the roadmap task's ID in parentheses: `(M1.5)`", or "none"]
-- **Breaking changes:** [FILL IN: what counts as a breaking change here, and any record a break
-  must name, for example a changed published URL, or a break in the public API or file format
-  that names the architecture decision record (ADR) recording it]
+- **Scopes:** the task areas in **Task IDs** in `roadmap-and-docs.md` (`core`, `os`,
+  `storage`, `btree`, `types`, `sql`, `catalog`, `plan`, `exec`, `api`, `cli`, `wire`,
+  `server`, `xtask`, `bench`, `ci`, `build`, `release`, and `security`), plus `docs` for
+  `docs/` and `claude` for `.claude/`
+- **Changes that travel together:** a roadmap task's code, its tests, the documents the update
+  map in `CONTRIBUTING.md` lists for it, its ticked box, and the status locations
+- **Task IDs:** end the summary with the roadmap task's ID in parentheses: `(M1.5)`
+- **Breaking changes:** a break in the public API of `hardshellite`, in the file format, or in
+  supported SQL behavior. Each names the architecture decision record (ADR) in
+  `docs/decisions.md` that records it
 
 ## Handing off commit messages
 

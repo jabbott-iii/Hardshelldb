@@ -22,9 +22,9 @@ yet. Work out that value from the repository itself, and tell the user which val
 so they can fill them in. Until **Allowed publishers** is filled in, treat every package as third
 party, and until **Approved exceptions** is filled in, treat it as "none".
 
-- **Allowed publishers:** none. hardshellDB uses only the crates in its own Cargo workspace. Any
-  crate from outside it, whoever publishes it, is third party and needs the user's approval
-  ("Ground rules" in `CONTRIBUTING.md`)
+- **Allowed publishers:** the crates.io user `jabbott-iii` and the GitHub account `jabbott-iii`
+  (ADR-0004 in `docs/decisions.md`). A crate counts as first party only when the checks in "When
+  a package is first party" pass; the first one planned is `nadir-core` 0.4, in M0.4
 - **Platform:** Rust's toolchain, installed by rustup (rustc, Cargo, the standard library and the
   system libraries it links, rustfmt, and Clippy); the C linker each OS's Rust build needs (`cc`
   on Linux, the Xcode command-line tools on macOS, and the MSVC build tools and Windows SDK on

@@ -26,37 +26,40 @@ each value by its bold name. If a value still reads `[FILL IN: …]`, the rule i
 yet. Work out that value from the repository itself, and tell the user which values are missing
 so they can fill them in.
 
-- **Docs folder:** `docs/`, which doesn't exist yet
-- **Core documents:** [FILL IN: the numbered documents this project keeps and what each covers,
-  for example `00-overview.md` through `05-release.md`, or a subset of them]
-- **Specs:** [FILL IN: where the spec for each part of the system lives and what a part is here,
-  for example `docs/subsystems/<name>.md`, one for each crate or module]
-- **Task IDs:** [FILL IN: the milestone and task ID format and the area names that task titles
-  use, for example `M<milestone>.<task>` with crate names such as `core` and `render`]
-- **Environments:** Linux, macOS, and Windows, the three systems hardshellDB supports
-  (`README.md`). A Claude Code session here runs on Linux only, so checks on macOS and Windows
-  need CI or another machine. No order between them is set yet
-- **Definition of done:** [FILL IN: where the definition of done for a task lives and the command
-  that runs every check, for example "Definition of done" in `AGENTS.md` and `cargo xtask ci`]
-- **Decision log:** [FILL IN: the file and the ID format of decision records, for example
-  `docs/decisions.md` with `ADR-NNNN`]
-- **Feature list:** [FILL IN: the file that lists features against roadmap tasks and the check
-  that keeps it in step, for example `docs/features.jsonc` and `cargo xtask features`, or
-  "none"]
-- **Status locations:** [FILL IN: every place that reports what is built, for example the
-  roadmap's ticks, the status paragraph of `AGENTS.md`, the status line of `README.md`, and the
-  feature list]
-- **Checked documents:** [FILL IN: documents whose shape a check parses, with the command to run
-  after editing each, for example the dependency matrix in `docs/01-architecture.md` and
-  `cargo xtask layers`, or "none"]
-- **Agent guide:** [FILL IN: the file that tells agents which documents to read before touching
-  each area, for example the "Read before working" table in `AGENTS.md`]
+- **Docs folder:** `docs/`
+- **Core documents:** `00-overview.md` (purpose, goals, non-goals, budgets, assumptions, scope,
+  and risks), `01-architecture.md` (principles, crates and layers with the dependency matrix,
+  source layout, the life of a statement, threads, and configuration), `02-dependency-policy.md`
+  (points to `dependencies.md`, and keeps the build-or-buy register), `03-platforms.md` (targets,
+  file I/O, sync, and lock rules for each OS, and the CI runners), `04-quality.md` (test layers,
+  harnesses, checks, CI, and review checklists), and `05-release.md` (build profiles, versioning,
+  the file format promise, packaging, and the release checklist). Two documents sit beside them:
+  `sql-reference.md` (the SQL surface) and `threat-model.md` (hostile input and trust boundaries)
+- **Specs:** `docs/subsystems/<name>.md`, one for each workspace crate, named without the
+  `hardshell-` prefix: `api.md` for the embedded `hardshellite` crate, and `server.md` for the
+  `hardshelldb` server
+- **Task IDs:** `M<milestone>.<task>`, such as `M2.3`, with the areas `core`, `os`, `storage`,
+  `btree`, `types`, `sql`, `catalog`, `plan`, `exec`, `api`, `cli`, `wire`, `server`, `xtask`,
+  `bench`, `ci`, `build`, `release`, and `security`. IDs restarted at M0.1 after the reset of
+  2026-12-02 (ADR-0001); IDs in commits before `5140b23` belong to the removed plan
+- **Environments:** Linux, macOS, and Windows, on x86_64 and aarch64 (ADR-0003). A Claude Code
+  session here runs on Linux only, so work starts on Linux, and CI checks macOS and Windows on
+  every change from M0.8
+- **Definition of done:** "Definition of done" in `AGENTS.md`, and `cargo --locked xtask ci` once
+  M0.5 builds it
+- **Decision log:** `docs/decisions.md`, with `ADR-NNNN`, restarted at ADR-0001 after the reset
+- **Feature list:** `docs/features.jsonc`, checked by `cargo xtask docs` once M0.9 builds it
+- **Status locations:** the roadmap's ticks, the status paragraph at the top of `AGENTS.md`, the
+  "Status" section of `README.md`, and `docs/features.jsonc`
+- **Checked documents:** the dependency matrix in `docs/01-architecture.md`, checked by
+  `cargo xtask layers` from M0.5; and `docs/roadmap.md`, `docs/decisions.md`, and
+  `docs/features.jsonc`, checked by `cargo xtask docs` from M0.9 (until then, by the Python check
+  in step 6 of the `build-roadmap-and-docs` skill)
+- **Agent guide:** the "Read before working" table in `AGENTS.md`
 - **Update map:** "Documentation" in `CONTRIBUTING.md`
 - **Diagrams:** none yet. When `/draw-diagrams` draws them, they go in `diagram/` as Mermaid in
   Markdown, with built parts solid and planned parts dashed and named by their task
-- **Gate evidence:** [FILL IN: where the evidence for phase gates is recorded, for example the
-  `Evidence:` lines under each gate in the roadmap, or `docs/STATUS.md`, or "none" if milestones
-  keep free-form exit criteria]
+- **Gate evidence:** the `Evidence:` lines under each milestone's gate in `docs/roadmap.md`
 
 ## Decisions that are the user's
 
