@@ -5,9 +5,8 @@ data, so the bar for changes to storage, durability and SQL semantics is
 high: every change comes with the tests that prove it, and nothing is
 claimed that was not run.
 
-The project is at its first milestone: the workspace holds little code so
-far, and the commands below arrive with the roadmap tasks named beside
-them.
+The commands below arrive with the roadmap tasks named beside them.
+`AGENTS.md` and the "Status" section of `README.md` say what exists.
 
 ## Contribution workflow
 
@@ -30,15 +29,15 @@ them.
 
 These are summarized from `AGENTS.md`, which is authoritative.
 
-- **No third-party crates.** The approved set is empty
-  ([`docs/02-dependency-policy.md`](docs/02-dependency-policy.md)). If you
-  think one is needed, open an issue with the evaluation the policy
+- **First-party crates only.** The build holds the workspace's crates and
+  `nadir-core`, from the same author; no third-party crate is approved
+  (ADR-0004, [`docs/02-dependency-policy.md`](docs/02-dependency-policy.md)).
+  If you think one is needed, open an issue with the evaluation the policy
   describes.
 - **One-way layering.** A crate depends only on the crates its row in the
   dependency matrix allows ([`docs/01-architecture.md`](docs/01-architecture.md)).
-- **No `unsafe`.** Only `hardshell-os` may ever contain it, and only after
-  an accepted ADR. The one exception is a counting allocator in a crate's
-  `tests/` (ADR-0017).
+- **No `unsafe`.** Every crate forbids it, tests included, and no
+  exception is planned (ADR-0005).
 - **Durability first.** The main file changes only by checkpoint; commits
   are acknowledged only after their sync; a failed sync is never retried.
   Storage changes run the crash campaign.
@@ -54,8 +53,8 @@ These are summarized from `AGENTS.md`, which is authoritative.
 
 You need [rustup](https://rustup.rs). From M0.1, `rust-toolchain.toml` pins
 the toolchain and rustup installs it the first time you run `cargo` in the
-repository. No system packages are needed: the engine uses only Rust's
-standard library.
+repository. No system packages are needed: the engine uses Rust's standard
+library and `nadir-core`, which Cargo downloads.
 
 | System | You need |
 | :- | :- |
@@ -70,9 +69,11 @@ standard library.
 | :- | :- | :- |
 | `cargo --locked xtask ci` | The full PR gate: fmt, clippy, tests, and the project checks | M0.5 |
 | `cargo xtask fuzz-smoke --secs 60 [--target T]` | Mutation fuzzing of the parsers and decoders | M0.6 |
+| `cargo xtask bench [filter]` | Benchmarks against the stored baseline and the budgets | M0.7 |
+| `cargo xtask docs` | Checks the roadmap, the decision log, and the feature list | M0.9 |
+| `cargo xtask coverage` | Line and branch coverage | M0.10 |
 | `cargo xtask crash --iterations N` | Crash campaigns under the fault-injecting file system | M2.6 |
-| `cargo test -p hardshelldb --test slt` | SQL logic tests in `tests/slt/` | M6.6 |
-| `cargo xtask bench [filter]` | Benchmarks against the stored baseline | M0.7 |
+| `cargo test -p hardshellite --test slt` | SQL logic tests in `tests/slt/` | M6.7 |
 
 Run the full gate with `--locked`, so Cargo builds from `Cargo.lock` as
 committed instead of updating it first:
@@ -82,21 +83,23 @@ cargo --locked xtask ci
 ```
 
 A passing run ends with a table that lists each step (`fmt`, `clippy`,
-`test`, `deps`, `layers`, `unsafe-audit`, `headers`,
-`release-no-testing`) with the result `ok`.
+`test`, `doc`, `deps`, `layers`, `unsafe-audit`, `headers`,
+`release-no-testing`, and, from M0.9, `docs`) with the result `ok`.
 
 [`docs/04-quality.md`](docs/04-quality.md) describes each harness and the
-CI jobs.
+CI jobs, and [`docs/subsystems/xtask.md`](docs/subsystems/xtask.md) each
+command.
 
 ## Coding conventions
 
 - Rust edition 2024, the pinned stable toolchain.
 - Each crate has its own error enum; every error maps to a SQLSTATE code.
 - No `unwrap()` in library code; `expect("why")` only for true invariants.
-- No printing from library crates; use the `hardshell_core::log` macros.
+- No printing from library crates; log through the `hardshell_core::log`
+  hook, which stays silent until the application installs a callback.
 - Every `pub` item has a doc comment.
 - Every source file starts with the Apache-2.0 header from `LICENSE`'s
-  appendix (ADR-0015).
+  appendix (ADR-0020).
 
 ## Tests
 
@@ -110,19 +113,22 @@ CI jobs.
 
 ## Documentation
 
-Update the subsystem spec when behavior or design changes,
-`docs/sql-reference.md` when SQL changes, and `docs/decisions.md` (a new
-ADR) when a decision changes. Tick a roadmap task only when its acceptance
-criteria are met and its verification commands passed.
+Each kind of change updates these documents, in the same change:
 
-When you tick a task, update every other place that reports status, so
-they all agree with the roadmap: its `Status:` line, the status paragraph
-at the top of `AGENTS.md`, the "Status" section of `README.md`, the Status
-column of `docs/sql-reference.md`, and the opening paragraph of
-`docs/04-quality.md`. A new command, module, or rule goes in the agent
-guide: the "Read before working" table and the workspace map in
-`AGENTS.md`, and the tables in `CLAUDE.md`. A change to the workflow or the
-checks updates this guide and the issue and pull request templates.
+| Change | Update |
+| :- | :- |
+| Behavior or design | The crate's spec in `docs/subsystems/` |
+| SQL | `docs/sql-reference.md`, and the parser's spec |
+| A decision made or changed | `docs/decisions.md`: a new ADR, and every document that states the old decision |
+| A roadmap task done | Its box in `docs/roadmap.md`, its feature in `docs/features.jsonc`, the status paragraph at the top of `AGENTS.md`, and the "Status" section of `README.md`, so they all agree |
+| A new command, module, or rule | The agent guide: the "Read before working" table, the workspace map, and the commands in `AGENTS.md`, and the tables in `CLAUDE.md` |
+| A check or the workflow | This guide, `docs/04-quality.md`, and the issue and pull request templates |
+| A new input from outside the program, or a trust boundary | `docs/threat-model.md` |
+| How the engine uses an OS | `docs/03-platforms.md` |
+| A dependency, or how a need is met | The register in `docs/02-dependency-policy.md` |
+
+Tick a roadmap task only when its acceptance criteria are met and its
+verification commands passed.
 
 [`.claude/rules/writing.md`](.claude/rules/writing.md) says how to write
 docs, READMEs, and Rust doc comments: for a student and a senior engineer

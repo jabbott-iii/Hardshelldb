@@ -1,0 +1,276 @@
+# Subsystem: `xtask`
+
+`xtask` is the project's own build tool: a binary in the workspace, run as `cargo xtask <command>`,
+that holds every check and harness Cargo doesn't provide. It runs the full gate that must pass
+before a change merges, checks the rules the project sets for itself (the dependency allowlist,
+the layer matrix, no `unsafe`, license headers, and no test code in release builds), fuzzes every
+parser of outside data, runs the crash and concurrency campaigns, checks the documentation, and
+measures coverage. It will guarantee that each check fails, with one line per problem, whenever the
+rule it checks is broken. ADR-0004 (first-party dependencies only) is why these tools are written
+here instead of installed, ADR-0005 (no `unsafe` code) and ADR-0020 (the Apache-2.0 header on
+every source file) are two of the rules it enforces, and ADR-0013 (a redo-only WAL) and ADR-0014
+(checksums and poisoned handles) define what the crash campaign checks.
+
+## Why the project's own tooling
+
+The usual Rust tools for these jobs (`cargo-deny`, `cargo-fuzz` with libFuzzer, `proptest`,
+`criterion`, `cargo-llvm-cov`, `cargo-mutants`) are third party, and `cargo-fuzz` also needs a
+nightly toolchain and links libFuzzer, a C++ library. Writing the checks here keeps the build
+first party and lets each check enforce this project's exact rules, such as the layer matrix in
+`docs/01-architecture.md`, which no general tool knows about.
+
+The cost is real. The fuzzer is a mutation fuzzer without coverage guidance: it can't see which
+branches an input reached, so it finds deep bugs more slowly than libFuzzer. Per-target mutators
+that know each format's structure, good seed corpora, and long campaigns before 1.0 (M14.4) make
+up part of the difference. Each command is also code to maintain and test.
+
+The cargo alias in `.cargo/config.toml` (M0.1) runs `xtask` with a `xtask` profile that inherits
+the dev profile with `opt-level = 3`: optimized, so fuzzing tries more inputs per second, with
+overflow checks and debug assertions still on, so they catch bugs while it runs. Every `cargo`
+command that `xtask` runs gets `--locked`, so a stale `Cargo.lock` fails instead of being
+rewritten.
+
+## The full gate: `ci` (M0.5)
+
+`cargo --locked xtask ci` runs these steps in order and prints a table of their results:
+
+| Step | What it runs |
+| :- | :- |
+| `fmt` | `cargo fmt --all --check` |
+| `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| `test` | `cargo test --workspace --locked` |
+| `doc` | `cargo doc --workspace --no-deps --locked` with `RUSTDOCFLAGS="-D warnings"` |
+| `deps`, `layers`, `unsafe-audit`, `headers`, `release-no-testing` | The checks below, in-process |
+| `docs` | The documentation check, from M0.9 |
+
+```text
+step                 result   time
+fmt                  ok        0.6 s
+clippy               ok       14.2 s
+test                 FAILED   31.0 s
+...
+```
+
+The gate runs every step even after one fails, so one run shows every problem, and exits with
+status 1 if any step failed. CI runs the same command on all six targets (M0.8), so a pass locally
+on Linux and a pass in CI mean the same thing.
+
+## Dependency check: `deps` (M0.5)
+
+`cargo xtask deps` runs `cargo metadata --format-version 1 --locked --all-features` without a
+platform filter, so it sees the dependencies of every target, not only the host's. It fails on any
+package outside the workspace that `xtask/deps-allowlist.txt` doesn't list with the same name,
+version range, and source. The allowlist starts with one line, for `nadir-core` 0.4 from crates.io
+(ADR-0004). A Git or path dependency outside the workspace always fails. Adding a line is a change
+to the dependency policy: it needs the user's approval under `.claude/rules/dependencies.md`, and
+an entry in the register in `docs/02-dependency-policy.md`.
+
+## Layer check: `layers` (M0.5)
+
+`cargo xtask layers` parses the table under "Dependency matrix" in `docs/01-architecture.md` and
+compares it with the workspace's manifests, read from `cargo metadata`. It fails when:
+
+- a package is in the workspace but not the table, or the other way round, or its path differs;
+- a normal or build dependency isn't in the package's "May depend on" cell;
+- a dependency's layer isn't lower than its dependent's (packages in the `tool` layer are exempt);
+- a dev dependency is anything but a package the row allows or `hardshell-os` with its `testing`
+  feature;
+- any package depends on `xtask`, `hardshell-bench`, or a binary package.
+
+Each failure names the package, the dependency, and the table's line in the document.
+
+## Unsafe audit: `unsafe-audit` (M0.5)
+
+`cargo xtask unsafe-audit` reads every `.rs` file in the workspace with a small Rust lexer that
+recognizes comments (including nested block comments), string, raw string, byte string, and
+character literals, and lifetimes. It fails on:
+
+- any `unsafe` token outside comments and literals, with its file and line;
+- any crate root (`lib.rs`, `main.rs`, `build.rs`, and each file directly in `tests/`, `benches/`,
+  and `examples/`) without `#![forbid(unsafe_code)]`;
+- any library root without `#![doc(test(attr(forbid(unsafe_code))))]`, which extends the rule to
+  doc tests;
+- a workspace manifest without `unsafe_code = "forbid"` in `[workspace.lints.rust]`, or a member
+  without `[lints] workspace = true`.
+
+## License headers: `headers` (M0.5)
+
+`cargo xtask headers` checks that every `.rs` file, every `Cargo.toml`, and every workflow in
+`.github/workflows/` starts with the Apache-2.0 header (ADR-0020), in `//` comments for Rust and
+`#` comments for TOML and YAML. The copyright line may name any four-digit year; the rest must
+match the header text the check holds, character for character.
+
+## Test code in release builds: `release-no-testing` (M0.5)
+
+For each of `hardshellite`, `hardshell`, and `hardshelldb`, `cargo xtask release-no-testing` runs
+`cargo tree --locked --edges normal,build,features --target all --package <name>` and fails if
+`hardshell-os`'s `testing` feature appears, because the fakes behind it (`MemVfs` and `FaultVfs`)
+must never ship. It also fails on any `cfg!(test)` in the workspace's source, found with the same
+lexer, because `.claude/rules/testing.md` forbids code that behaves differently under test.
+
+## Fuzzing: `fuzz-smoke` (M0.6)
+
+```bash
+cargo xtask fuzz-smoke --secs 60 --target sql --seed 7
+```
+
+- Each target is a function from bytes to a result, registered in `xtask/src/fuzz_targets.rs`.
+  Without `--target`, every target runs for `--secs` seconds each (60 by default).
+- A run first replays every file in `fuzz/corpus/<target>/`, then mutates them: bit flips, byte
+  insertions and deletions, splices of two inputs, interesting integers at random offsets, and
+  each target's own structure-aware mutations, such as swapping SQL keywords or fixing up a page's
+  checksum so the mutation reaches the code behind it.
+- A panic is caught with `std::panic::catch_unwind`. A watchdog thread flags any input that runs
+  longer than `--timeout-ms` (1,000 by default) as a hang; because a thread can't be stopped from
+  outside, the run saves the input and exits with a failure. On Linux, the run also reads its peak
+  resident memory from `/proc/self/status` and fails above `--max-rss-mb` (2,048 by default); on
+  macOS and Windows that check is skipped and the run says so.
+- Each finding is saved as `fuzz/crashes/<target>/<kind>-<hash>.bin`, which Git ignores, with a
+  command that replays it: `cargo xtask fuzz-smoke --target <target> --replay <file>`. After the
+  bug is fixed, the input moves to `fuzz/corpus/<target>/`, so every later run checks it.
+- The inputs depend only on `--seed` and the corpus, so a run can be repeated exactly; only how
+  many inputs fit in `--secs` varies.
+
+| Target | What it feeds | Task |
+| :- | :- | :- |
+| `varint` | The variable-length integer decoder in `hardshell-core` | M0.6 |
+| `db-open` | Opening a database file built from the input, then reading every page | M1.4 |
+| `wal-recover` | Recovery over a WAL file built from the input, beside a valid main file | M2.5 |
+| `btree-open` | Walking and checking B+tree pages from a file built from the input | M3.5 |
+| `value-text` | The text input function of every SQL type | M4.4 |
+| `row-decode` | Decoding row bytes against a generated table layout | M4.6 |
+| `sql` | The lexer and parser | M5.5 |
+| `csv` | The CSV decoder | M8.1 |
+| `wire` | The wire protocol's message decoders | M11.2 |
+| `config` | The parsers of `hardshelldb.conf` and, from M12.3, `hardshelldb_hba.conf` | M11.3 |
+
+The task that builds a parser registers its target and seeds in the same change.
+
+## Documentation check: `docs` (M0.9)
+
+`cargo xtask docs` replaces the Python check in step 6 of the `build-roadmap-and-docs` skill, and
+adds checks of its own. It fails on:
+
+- a task ID used twice, a task that depends on a task listed after it, or a ticked task whose
+  dependency isn't ticked, in `docs/roadmap.md`;
+- a backlog item without a trigger;
+- a decision record numbered out of order, without a `Status` line, or with an unknown status, in
+  `docs/decisions.md`;
+- a task or record cited in any document under `docs/`, or in `README.md`, `CONTRIBUTING.md`,
+  `SECURITY.md`, or `AGENTS.md`, that doesn't exist;
+- a relative Markdown link that doesn't resolve to a file;
+- in `docs/features.jsonc` (JSON with comments, which the check strips before parsing): a feature
+  without its fields, a task that isn't in the roadmap, a `ticked` list that differs from the
+  feature's tasks ticked in the roadmap, or a ticked task that belongs to no feature or to more
+  than one.
+
+## Coverage: `coverage` (M0.10)
+
+M0.10 first asks the user whether rustup's `llvm-tools` component counts as part of the platform
+in `.claude/rules/dependencies.md`. If it does, `cargo xtask coverage` builds the tests with
+`-C instrument-coverage` into `target/coverage/`, runs `cargo test --workspace --locked` with a raw
+profile file per process, merges the profiles with `llvm-profdata`, and reports line and region
+coverage for each file with `llvm-cov`. It reports branch coverage only if the pinned toolchain
+supports it on stable, which M0.10 checks and records. `--check` fails when coverage is below the
+**Coverage floor** in `.claude/rules/testing.md`.
+
+## Crash campaigns: `crash` (M2.6, M3.5, M6.8)
+
+```bash
+cargo xtask crash --iterations 10000 --seed 42 --workload storage
+```
+
+Each iteration runs a random workload on `FaultVfs` (`subsystems/os.md`), stops it at a random
+write or sync, applies the power-loss model in `subsystems/os.md` to the writes that weren't
+synced, reopens the database, which runs recovery, and checks:
+
+- every transaction whose commit returned under `durability = Full` is present, with exactly its
+  contents, compared against an in-memory model of the committed state;
+- nothing from a transaction that didn't commit is visible;
+- under `durability = Relaxed`, the database equals the model after some prefix of the commits;
+- every checker passes: page checksums, the free list, and, from M3.5, the B+tree checker.
+
+Some iterations inject a failed write or sync instead of a crash, and check that the handle is
+poisoned (ADR-0014) and that the database reopens intact. The workloads grow with the engine:
+`storage` writes random pages in transactions (M2.6), `btree` inserts and deletes keys against a
+`BTreeMap` model (M3.5), and `sql` runs SQL transactions through `hardshellite` (M6.8). Each
+iteration's seed comes from `--seed` and its number, so a failure prints a command that replays
+that one iteration exactly. CI runs each workload with the iteration counts in
+`docs/04-quality.md`.
+
+## Differential tests: `diff-pg` (M9.6)
+
+`cargo xtask diff-pg --pg <connection string> [--files <pattern>] [--generate N --seed S]` runs
+the statements of each SQL logic test file, and, with `--generate`, random queries built from a
+grammar over generated tables, against a fresh `hardshellite` database and against a scratch
+database on a PostgreSQL server. It reaches PostgreSQL through `psql`, run as a separate program in
+a mode that prints SQLSTATE codes. `psql` and the server are tools a person installs to run this
+command; nothing else in the build needs them. The command compares rows, as text and in the
+file's sort mode, and SQLSTATE codes, and prints each difference. A difference is fixed in the
+engine, or, with the user's agreement, listed as a known difference in `docs/sql-reference.md`.
+
+## Concurrency campaign: `concurrency` (M13.6)
+
+`cargo xtask concurrency --runs N [--threads T] [--seed S]` checks serializability once concurrent
+writers exist. Each run starts `T` threads that run random transactions over a small table,
+writing values that are unique, so every read can be traced to the write that produced it. The run
+records a history of every read, write, commit, and abort (including `40001` failures). The checker
+then builds a graph of the committed transactions with an edge for each dependency between them
+(write then read, write then overwrite, and read then overwrite), and fails if the graph has a
+cycle, because then no serial order of the transactions explains what they saw. It also fails if a
+committed transaction read data from one that aborted, or a value that was later overwritten
+inside the same transaction. Thread timing varies between runs, so each failing history is saved
+to a file with its seed.
+
+## Long campaigns: `campaign` (M14.4)
+
+`cargo xtask campaign --hours H` rotates through every fuzz target and every crash workload for
+`H` hours and writes a report to `target/campaign/` with the inputs and iterations run and any
+findings. The 1.0 gate requires a clean 24-hour run.
+
+## Benchmarks: `bench` (M0.7)
+
+`cargo xtask bench [filter]` runs the benchmarks in `hardshell-bench` against the stored baseline
+and the budgets; `subsystems/bench.md` specifies it.
+
+## Invariants
+
+1. Each check exits with status 0 only when it finds no problem, and otherwise prints one line per
+   problem, with the file and line where there is one.
+2. `ci` runs every step after a failure, and exits non-zero exactly when a step failed.
+3. Every `cargo` command `xtask` runs includes `--locked`.
+4. `deps` fails on any package outside the workspace that the allowlist doesn't match, for any
+   target.
+5. `layers` fails on every dependency the matrix doesn't allow, and on any package that is on one
+   side only.
+6. `unsafe-audit` fails on every `unsafe` token outside comments and literals, and on every crate
+   root without `#![forbid(unsafe_code)]`.
+7. `fuzz-smoke` with the same seed and corpus tries the same inputs in the same order.
+8. Every input that made a target panic or hang is saved, and replaying it reproduces the failure.
+9. A failing `crash` iteration replays exactly from its seed and number.
+10. `xtask` has no dependencies outside the workspace.
+
+## Tests
+
+- **Checks (M0.5).** Each check has tests that build a small fixture in a temporary directory: a
+  matrix with a forbidden edge, a dependency on a binary, a lock file with an extra package or a
+  Git source, a file with `unsafe` in code and another with it only in a comment or a raw string,
+  a missing or altered header, and a `cfg!(test)`. Each test asserts the exact problem lines
+  (invariants 1, 4, 5, and 6). A test runs `ci` on a fixture with one failing step and checks that
+  every step ran and the exit status (invariant 2).
+- **Lexer (M0.5).** Unit tests cover nested block comments, `r#"…"#` raw strings, byte strings,
+  character literals, and lifetimes such as `'unsafe_name`.
+- **Fuzzer (M0.6).** A test runs the same seed twice and compares the logs of inputs tried
+  (invariant 7). A test-only target that panics on one 4-byte prefix must be found from a seed
+  within a fixed number of inputs, and its saved file must reproduce the panic (invariant 8).
+- **Documentation check (M0.9).** Fixture roadmaps, decision logs, and feature lists, each with one
+  planted problem, give exactly that problem's line.
+- **Crash campaign (M2.6).** A test runs the campaign against a `FaultVfs` configured to report
+  syncs as done without doing them, and expects the campaign to fail and print a replay command;
+  the replayed iteration fails the same way (invariant 9).
+- **Concurrency checker (M13.6).** Hand-written histories, including a write skew (two
+  transactions that each read what the other writes), must be rejected, and serial histories
+  accepted.
+- **Differential tests (M9.6).** The comparison logic is tested on recorded `psql` output, so the
+  tests don't need a PostgreSQL server.
+- **Dependencies (M0.5).** `cargo xtask deps` itself checks invariant 10 in every CI run.

@@ -1,0 +1,112 @@
+// The features hardshellDB users will recognize, each tied to the roadmap tasks that build it
+// (docs/roadmap.md). Every task belongs to exactly one feature. When a task is ticked, rewrite
+// its feature's summary (built parts in the present tense, the rest in the future tense) and add
+// the task to `ticked`, in the same change. From M0.9, `cargo xtask docs` checks this file
+// against the roadmap.
+[
+  {
+    "name": "Embedded database",
+    "area": "api",
+    "summary": "An application will add the hardshellite crate, open a database file, and run SQL in its own process with no server and no configuration, through prepared statements and transactions with savepoints. Later it will gain VACUUM, an online backup API, and an API stabilized for 1.0.",
+    "tasks": ["M6.6", "M7.9", "M10.5", "M14.3", "M14.5"],
+    "ticked": []
+  },
+  {
+    "name": "Single-file storage with checksums",
+    "area": "storage",
+    "summary": "A database will be one file of fixed-size pages, each with a CRC-32C checksum verified on every read, cached in a bounded buffer pool and organized into B+trees for tables and indexes, on Linux, macOS, and Windows.",
+    "tasks": ["M1.1", "M1.2", "M1.4", "M1.5", "M1.6", "M3.1", "M3.2", "M3.3", "M3.4"],
+    "ticked": []
+  },
+  {
+    "name": "Crash-safe transactions",
+    "area": "storage",
+    "summary": "Transactions will commit through a write-ahead log that is synced before a commit returns, so a crash or power loss never loses or corrupts a committed transaction. Readers will see consistent snapshots while one writer works, and concurrent commits will share syncs.",
+    "tasks": ["M2.1", "M2.2", "M2.3", "M2.4", "M2.5", "M2.7", "M9.5"],
+    "ticked": []
+  },
+  {
+    "name": "Data types",
+    "area": "types",
+    "summary": "Sixteen PostgreSQL types will behave as in PostgreSQL, from BOOLEAN and the integer types to NUMERIC, TEXT, BYTEA, dates and times, intervals, and UUID, with PostgreSQL's text formats and casts.",
+    "tasks": ["M4.1", "M4.2", "M4.3", "M4.4", "M4.5", "M4.6"],
+    "ticked": []
+  },
+  {
+    "name": "SQL statements and queries",
+    "area": "sql",
+    "summary": "A PostgreSQL-flavored SQL dialect will cover tables and constraints, single-table queries and changes, joins, aggregates, subqueries, set operations, views, foreign keys, indexes, sequences, window functions, recursive queries, ALTER TABLE, upserts, schemas, and PostgreSQL's functions, with PostgreSQL's SQLSTATE error codes.",
+    "tasks": ["M5.1", "M5.2", "M5.3", "M5.4", "M5.5", "M6.1", "M6.2", "M6.3", "M6.4", "M7.1", "M7.2", "M7.3", "M7.4", "M7.5", "M7.6", "M7.7", "M7.8", "M7.10", "M10.1", "M10.2", "M10.3", "M10.4", "M10.6", "M10.8"],
+    "ticked": []
+  },
+  {
+    "name": "Resource limits",
+    "area": "exec",
+    "summary": "Every statement will run under a memory limit and a time limit with PostgreSQL's setting names, and large sorts, joins, and aggregates will spill to temporary files instead of failing.",
+    "tasks": ["M6.5", "M9.4"],
+    "ticked": []
+  },
+  {
+    "name": "Query optimizer",
+    "area": "plan",
+    "summary": "The planner will choose plans by cost, from statistics that ANALYZE collects, including the order of joins and the rewriting of correlated subqueries into joins.",
+    "tasks": ["M9.1", "M9.2", "M9.3"],
+    "ticked": []
+  },
+  {
+    "name": "Interactive shell",
+    "area": "cli",
+    "summary": "The hardshell command will run SQL and psql-style backslash commands against a database file, import and export CSV, and dump and restore databases as SQL.",
+    "tasks": ["M8.1", "M8.2", "M8.3", "M8.4", "M8.5"],
+    "ticked": []
+  },
+  {
+    "name": "Integrity checks and backups",
+    "area": "storage",
+    "summary": "A checker will verify every page, every B+tree, and the catalog, through hardshell check and CHECK DATABASE, and the server will take online backups that restore cleanly.",
+    "tasks": ["M3.5", "M8.6", "M12.5", "M14.2"],
+    "ticked": []
+  },
+  {
+    "name": "PostgreSQL-compatible server",
+    "area": "server",
+    "summary": "The hardshelldb server will serve many databases from one data directory over PostgreSQL's wire protocol 3.0, so psql and PostgreSQL drivers can connect, run simple and extended queries, use COPY, and cancel queries, with the information_schema and pg_catalog views they read.",
+    "tasks": ["M10.7", "M11.2", "M11.3", "M11.4", "M11.5", "M11.6", "M11.7", "M11.8", "M11.10"],
+    "ticked": []
+  },
+  {
+    "name": "Secure connections and roles",
+    "area": "server",
+    "summary": "The server will accept TLS connections and SCRAM-SHA-256 logins, and will control access with roles, privileges, and rules for who may connect from where.",
+    "tasks": ["M11.1", "M11.9", "M12.1", "M12.2", "M12.3"],
+    "ticked": []
+  },
+  {
+    "name": "Server operations",
+    "area": "server",
+    "summary": "Operators will see each session's activity, cancel or end sessions, read the server's logs, and install the server as a service with an operator guide.",
+    "tasks": ["M12.4", "M12.6"],
+    "ticked": []
+  },
+  {
+    "name": "Concurrent writers",
+    "area": "storage",
+    "summary": "Many transactions will write at the same time, in the server and the embedded library, while every transaction stays serializable.",
+    "tasks": ["M13.1", "M13.2", "M13.3", "M13.4", "M13.5", "M13.7"],
+    "ticked": []
+  },
+  {
+    "name": "Releases",
+    "area": "release",
+    "summary": "hardshellDB 1.0 will freeze file format version 1 and ship the library on crates.io and the two binaries for six targets, with checksums.",
+    "tasks": ["M14.1", "M14.6", "M14.8"],
+    "ticked": []
+  },
+  {
+    "name": "Safety and quality checks",
+    "area": "quality",
+    "summary": "Every change will pass checks that forbid unsafe code and third-party crates, enforce the architecture's layers, fuzz every parser, simulate crashes and power loss, compare SQL results with PostgreSQL, check serializability, and hold the performance budgets, on six targets in CI.",
+    "tasks": ["M0.1", "M0.2", "M0.3", "M0.4", "M0.5", "M0.6", "M0.7", "M0.8", "M0.9", "M0.10", "M1.3", "M2.6", "M6.7", "M6.8", "M9.6", "M9.7", "M13.6", "M14.4", "M14.7"],
+    "ticked": []
+  }
+]

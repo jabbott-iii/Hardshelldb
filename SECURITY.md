@@ -60,7 +60,7 @@ safely is a vulnerability:
   ones. Opening one must not crash, hang, exhaust memory, or write outside
   the database's own files.
 - **CSV input** to the CLI's import.
-- **Wire-protocol messages** to `hardshelld` (from M12), before and after
+- **Wire-protocol messages** to `hardshelldb` (from M11), before and after
   authentication.
 
 In scope:
@@ -72,7 +72,7 @@ In scope:
   (`docs/03-platforms.md`).
 - A query returning another transaction's uncommitted data.
 - Reading or writing files other than the database's own through SQL.
-- Authentication or authorization bypass in `hardshelld` (from M12).
+- Authentication or authorization bypass in `hardshelldb` (from M11).
 
 Out of scope:
 
@@ -88,15 +88,16 @@ Out of scope:
 - A vulnerability in Rust's standard library or toolchain, which goes to
   the [Rust security policy](https://www.rust-lang.org/policies/security).
 
-A full threat model is written in roadmap task M11.7.
+The threat model is in [`docs/threat-model.md`](docs/threat-model.md);
+roadmap task M14.7 reviews it against the code before 1.0.
 
 ## How the code is kept safe
 
-- No third-party crates, so no transitive supply chain
-  (`docs/02-dependency-policy.md`).
-- No `unsafe` code (ADR-0013), except a counting allocator in some test
-  binaries, which never ships (ADR-0017).
-- Every page and WAL frame will carry a CRC-32C checksum (ADR-0009).
+- No third-party crates: only the workspace's own and `nadir-core`, which
+  has no dependencies of its own (ADR-0004,
+  `docs/02-dependency-policy.md`).
+- No `unsafe` code in any crate, tests included (ADR-0005).
+- Every page and WAL frame will carry a CRC-32C checksum (ADR-0014).
   M1.4 adds it to the page format, and M2.1 to the WAL frame format.
 - Each parser and decoder gets a fuzz target for `cargo xtask fuzz-smoke`.
   CI runs them on every change from M0.8, the task that adds the CI

@@ -5,62 +5,54 @@ macOS, and Windows, written in Rust. It doesn't run SQL yet ([Status](#status)
 says what exists), so this overview describes the design. It will be one
 engine with three ways in:
 
-- **Embedded (M6):** an application will add the `hardshelldb` crate, open
-  a file, and run SQL, with no server and no configuration.
-- **Shell (M8):** `hardshell app.hsdb` will run SQL and psql-style
+- **Embedded (M6):** an application will add the `hardshellite` crate,
+  open a file, and run SQL, with no server and no configuration.
+- **Shell (M8):** `hardshell app.hsdb` will run SQL and `psql`-style
   backslash commands, import and export CSV, and dump databases as SQL.
-- **Server (M12):** `hardshelld` will serve the same engine over the
-  PostgreSQL wire protocol, so `psql` and PostgreSQL drivers can connect.
+- **Server (M11–M12):** `hardshelldb` will serve the same engine over the
+  PostgreSQL wire protocol, so `psql` and PostgreSQL drivers can connect,
+  with roles, privileges, many databases, and online backups.
 
 Its SQL will be PostgreSQL-flavored and strictly typed, with PostgreSQL's
 SQLSTATE error codes. A database will be a single file of checksummed
 pages, with B+tree tables and indexes and a write-ahead log. One writer and
-many readers will work at once, and every transaction will be serializable.
+many readers will work at once, with concurrent writers added in M13, and
+every transaction will be serializable.
 
-It has no third-party crates: the parser, storage engine, planner,
-executor, types, and test harnesses are each written here, from the ground
-up, as the roadmap builds them.
+It has no third-party crates and no `unsafe` code. The parser, storage
+engine, planner, executor, types, and test harnesses are each written here,
+and the only crate from outside the workspace is `nadir-core`, from the same
+author (ADR-0004 in [`docs/decisions.md`](docs/decisions.md)).
 
 ## Status
 
-**Groundwork.** No SQL runs yet, and nothing can open a database. What
-exists is most of milestone M0, the guarded workspace (tasks M0.1–M0.6 in
-the [roadmap](docs/roadmap.md)):
+**Planning.** No code exists. The plan is in [`docs/`](docs/), and the
+first task is M0.1 in the [roadmap](docs/roadmap.md).
 
-- The workspace: every crate is in place, and all but two are still empty.
-- `hardshell-core`: SQLSTATE error codes, CRC-32C checksums,
-  variable-length integers (varints), hashing, a seeded random number
-  generator, a property-test harness (it runs a test on many generated
-  inputs), and logging.
-- `xtask`: the checks that fail on a third-party crate, a dependency
-  between crates that the architecture forbids, `unsafe` code outside
-  the places the rules allow, file access that bypasses the OS layer, a
-  missing license header, or test-only code in a release build. It also
-  holds a mutation fuzzer, whose one target so far is the varint decoder.
-
-Next come the benchmark harness and the CI workflow (M0.7 and M0.8), then
-the storage engine and its crash tests (M1–M3), all before any SQL. The
-design, the decisions behind it, and the whole roadmap are in
-[`docs/`](docs/).
+The project restarted on December 2, 2026: commit `5140b23` removed the
+earlier workspace and plan, and the plan was rewritten the same day
+(ADR-0001). Task IDs in commits before that one belong to the old plan.
 
 | Milestone | What it delivers |
 | :- | :- |
-| M0 | Workspace, checks, fuzzing and benchmark harnesses, CI |
-| M1–M3 | Pages, buffer pool, WAL, crash safety, B+trees |
-| M4–M6 | Types, SQL parser, first queries end to end through the embedded API |
-| M7 | Joins, aggregates, subqueries, views, constraints, indexes |
-| M8 | The `hardshell` CLI |
-| M9 | Optimizer, statistics, spilling, measured performance |
-| M10 | Window functions, recursive CTEs, `ALTER TABLE`, `ON CONFLICT`, savepoints |
-| M11 | 1.0: frozen file format, `CHECK DATABASE`, backups, release pipeline |
-| M12 | The `hardshelld` server |
+| M0 | The workspace, project checks, fuzzing and benchmark harnesses, and CI on six targets |
+| M1–M3 | Pages, the buffer pool, the WAL, crash safety, and B+trees |
+| M4–M6 | Types, the SQL parser, and first queries end to end through the embedded API |
+| M7 | Joins, aggregates, subqueries, views, foreign keys, indexes, and sequences |
+| M8 | The `hardshell` shell |
+| M9 | The optimizer, statistics, spilling, and measured performance |
+| M10 | Window functions, recursive `WITH`, `ALTER TABLE`, `ON CONFLICT`, savepoints, and schemas |
+| M11 | The `hardshelldb` server: protocol, `COPY`, TLS, and authentication |
+| M12 | Server management: roles, privileges, activity views, and backups |
+| M13 | Concurrent writers, still serializable |
+| M14 | 1.0: a frozen file format, `CHECK DATABASE`, long campaigns, and releases |
 
 ## What it will look like
 
 ```rust
-use hardshelldb::{Database, params};
+use hardshellite::{Database, params};
 
-fn main() -> Result<(), hardshelldb::Error> {
+fn main() -> Result<(), hardshellite::Error> {
     let db = Database::open("app.hsdb")?;
     let mut conn = db.connect()?;
     conn.execute("CREATE TABLE users (id BIGINT PRIMARY KEY, name TEXT NOT NULL)", params![])?;
@@ -68,28 +60,30 @@ fn main() -> Result<(), hardshelldb::Error> {
     let mut rows = conn.query("SELECT name FROM users WHERE id = $1", params![1_i64])?;
     while let Some(row) = rows.next()? {
         let name: String = row.get(0)?;
-        let _ = name;
+        println!("{name}");
     }
     Ok(())
 }
 ```
 
-This is the planned API (`docs/01-architecture.md`); it does not compile
-yet.
+This is the planned API (`docs/01-architecture.md`), which M6.6 builds;
+it doesn't compile yet.
 
 ## Documentation
 
 | Document | Covers |
 | :- | :- |
-| [`docs/00-overview.md`](docs/00-overview.md) | Goals, non-goals, performance budgets, risks |
-| [`docs/01-architecture.md`](docs/01-architecture.md) | Crates, layers, the life of a statement, threading, configuration |
-| [`docs/02-dependency-policy.md`](docs/02-dependency-policy.md) | The zero-dependency rule and its exception process |
-| [`docs/03-platforms.md`](docs/03-platforms.md) | File I/O, sync and locking rules per OS |
-| [`docs/04-quality.md`](docs/04-quality.md) | Tests, crash campaigns, fuzzing, CI |
-| [`docs/05-release.md`](docs/05-release.md) | Versioning, the file format promise, releases |
-| [`docs/sql-reference.md`](docs/sql-reference.md) | The SQL surface and differences from PostgreSQL |
-| [`docs/roadmap.md`](docs/roadmap.md) | Every task, with acceptance criteria |
+| [`docs/00-overview.md`](docs/00-overview.md) | Goals, non-goals, performance budgets, and risks |
+| [`docs/01-architecture.md`](docs/01-architecture.md) | Crates, layers, the life of a statement, threads, and settings |
+| [`docs/02-dependency-policy.md`](docs/02-dependency-policy.md) | The first-party dependency rule and the build-or-buy register |
+| [`docs/03-platforms.md`](docs/03-platforms.md) | Targets, and file I/O, sync, and lock rules for each OS |
+| [`docs/04-quality.md`](docs/04-quality.md) | Test layers, fuzzing, crash campaigns, the full gate, and CI |
+| [`docs/05-release.md`](docs/05-release.md) | Build profiles, versions, the file format promise, and releases |
+| [`docs/sql-reference.md`](docs/sql-reference.md) | The planned SQL and its differences from PostgreSQL |
+| [`docs/threat-model.md`](docs/threat-model.md) | Hostile input, trust boundaries, and their defenses |
+| [`docs/roadmap.md`](docs/roadmap.md) | Every milestone and task, with how each is checked |
 | [`docs/decisions.md`](docs/decisions.md) | Architecture decision records |
+| [`docs/features.jsonc`](docs/features.jsonc) | Features, tied to the tasks that build them |
 | [`docs/subsystems/`](docs/subsystems/) | One design spec per crate |
 
 ## Contributing
