@@ -31,7 +31,19 @@ server and 1.0 in full; later milestones use larger tasks, which are split when 
 **Goal:** The Cargo workspace builds, and every project check, the fuzzer, and the benchmarks run
 locally and in CI on all six targets, before any engine code exists.
 
-- [ ] **M0.1 — build: workspace skeleton**
+- [x] **M0.1 — build: workspace skeleton**
+  - Note (2026-12-02): the user chose to pin Rust 1.100.1, the newest stable release (published
+    November 25, 2026), in `rust-toolchain.toml`, and to set the MSRV to 1.100
+    (`rust-version = "1.100"`). The MSRV names the minor version only, because patch releases add
+    no language or library features.
+  - Note: `LICENSE` was already back (commit `08a5e93`), identical to `5140b23^`. Every package
+    has version 0.1.0 and declares no dependencies yet, so each row of the dependency matrix holds
+    (checked with `cargo metadata`). Each later task adds the edges its code needs, and M0.4
+    creates `[workspace.dependencies]`.
+  - Note: the lints are set to `warn`, and the gate's `-D warnings` turns them into errors.
+    `clippy.toml` sets `allow-unwrap-in-tests = true`, so `unwrap_used` applies outside tests
+    only, as `.claude/rules/rust.md` says. Planting each linted item in a copy of the workspace
+    failed Clippy for all seven lints, and `unsafe {}` failed the build.
   - Depends: none
   - Decide first: the pinned toolchain and the minimum supported Rust version (MSRV). Proposed:
     pin the newest stable release when the task starts (1.99.0 or later), and set the MSRV to the
@@ -100,6 +112,9 @@ locally and in CI on all six targets, before any engine code exists.
     `nadir-core v0.4.x`); `cargo owner --list nadir-core` (expect only `jabbott-iii`)
 
 - [ ] **M0.5 — xtask: project checks and the full gate**
+  - Note (from M0.1): until this task builds them, `xtask` is an empty binary, so
+    `cargo --locked xtask ci` exits with status 0 without checking anything. Don't count that
+    exit status as a pass.
   - Depends: M0.1
   - Do:
     - Build the checks in `docs/subsystems/xtask.md`: `deps`, `layers`, `unsafe-audit`,

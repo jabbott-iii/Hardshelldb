@@ -1,7 +1,7 @@
 # hardshellDB — guide for coding agents
 
-**Status: planning.** No code exists. The plan is in `docs/`, and the first task is M0.1 in
-`docs/roadmap.md`.
+**Status: M0 in progress.** The Cargo workspace and its 15 packages exist (M0.1), but they hold
+no engine code yet. The plan is in `docs/`, and the next task is M0.2 in `docs/roadmap.md`.
 
 hardshellDB is a SQL database engine in Rust, with SQL modeled on PostgreSQL's, reached three
 ways: the embedded `hardshellite` crate, the `hardshell` shell, and the `hardshelldb` server
@@ -59,7 +59,7 @@ The rules in `.claude/rules/` apply to every agent. These are the ones that shap
 
 ## Workspace map
 
-M0.1 creates every package below; the task column says when each one gets its first real code.
+M0.1 created every package below; the task column says when each one gets its first real code.
 `docs/01-architecture.md` gives each one's job and allowed dependencies.
 
 | Package | Path | First code |

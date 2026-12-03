@@ -26,8 +26,10 @@ author (ADR-0004 in [`docs/decisions.md`](docs/decisions.md)).
 
 ## Status
 
-**Planning.** No code exists. The plan is in [`docs/`](docs/), and the
-first task is M0.1 in the [roadmap](docs/roadmap.md).
+**M0 in progress.** The Cargo workspace and its 15 packages exist, built
+with a pinned Rust toolchain, but they hold no engine code yet: nothing can
+store or query data. The plan is in [`docs/`](docs/), and the next task is
+M0.2 in the [roadmap](docs/roadmap.md).
 
 The project restarted on December 2, 2026: commit `5140b23` removed the
 earlier workspace and plan, and the plan was rewritten the same day

@@ -1,8 +1,7 @@
 version: 2
 updates:
-  # GitHub Actions only, until roadmap task M0.1 creates the Cargo workspace
-  # and adds a `cargo` entry, for `nadir-core` (ADR-0004). A person chooses
-  # each toolchain bump, so `rust-toolchain` stays out.
+  # The pinned GitHub Actions, and the Cargo workspace's crates. A person
+  # chooses each toolchain bump, so `rust-toolchain` stays out.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
@@ -20,3 +19,18 @@ updates:
         update-types: ["minor", "patch"]
     commit-message:
       prefix: "ci"
+
+  # The crates in `Cargo.lock`: only `nadir-core` (ADR-0004), once roadmap
+  # task M0.4 adds it. Its updates get the same delay and grouping as above.
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      cargo-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "build"

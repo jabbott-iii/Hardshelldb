@@ -27,8 +27,9 @@ server. `subsystems/server.md` describes how the server contains one.
 - From 1.0, a breaking change to the `hardshellite` API, the file format, or supported SQL
   behavior needs a new major version and an ADR, as `.claude/rules/commits.md` defines a
   breaking change.
-- The minimum supported Rust version (MSRV) is chosen in M0.1. Raising it is a change of its own,
-  noted in the changelog.
+- The minimum supported Rust version (MSRV) is 1.100, set as `rust-version` in
+  `[workspace.package]`, and `rust-toolchain.toml` pins 1.100.1 for every build (chosen in M0.1
+  on 2026-12-02). Raising the MSRV is a change of its own, noted in the changelog.
 
 ## The file format promise
 

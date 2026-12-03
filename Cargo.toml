@@ -1,0 +1,82 @@
+# Copyright 2026 Joseph Anthony Abbott III
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The hardshellDB workspace: the 15 packages in "Dependency matrix" in
+# `docs/01-architecture.md`, with the lints and build profiles they share.
+
+[workspace]
+# Edition 2024's resolver, which a virtual workspace has to name itself.
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/os",
+    "crates/types",
+    "crates/sql",
+    "crates/wire",
+    "crates/storage",
+    "crates/btree",
+    "crates/catalog",
+    "crates/plan",
+    "crates/exec",
+    "crates/hardshellite",
+    "apps/shell",
+    "apps/server",
+    "xtask",
+    "bench",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# The minimum supported Rust version (MSRV), chosen in M0.1; `rust-toolchain.toml`
+# pins 1.100.1. Raising it is a change of its own (`docs/05-release.md`).
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/jabbott-iii/hardshellDB"
+
+# Every member inherits these with `[lints] workspace = true`. They warn, and the
+# full gate turns warnings into errors (`clippy -- -D warnings`).
+[workspace.lints.rust]
+# No `unsafe` code anywhere, with no exception (ADR-0005).
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+# `clippy.toml` allows `unwrap` in tests only.
+unwrap_used = "warn"
+# Library crates log through `hardshell_core::log` and never print.
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+# The profiles in "Build profiles" in `docs/05-release.md`. `dev` keeps Cargo's
+# defaults, and `bench` inherits `release`.
+[profile.release]
+opt-level = 3
+# Overflow panics instead of wrapping in shipped code too (ADR-0006).
+overflow-checks = true
+codegen-units = 1
+lto = "thin"
+# A panic in one server connection's thread ends that connection, not the server.
+panic = "unwind"
+
+# `cargo xtask` and the fuzz targets it builds: optimized, so fuzzing tries more
+# inputs each second, with debug assertions and overflow checks still on.
+[profile.xtask]
+inherits = "dev"
+opt-level = 3
+debug-assertions = true
+overflow-checks = true

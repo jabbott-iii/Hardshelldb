@@ -26,16 +26,16 @@ each value by its bold name. If a value still reads `[FILL IN: …]`, the rule i
 yet. Work out that value from the repository itself, and tell the user which values are missing
 so they can fill them in.
 
-- **Crates:** [FILL IN: the workspace's crates and what each is for, or where a map of them
-  lives, for example the workspace map in `AGENTS.md`]
-- **Toolchain:** [FILL IN: the edition, the pinned toolchain, and the minimum supported Rust
-  version (MSRV), for example edition 2024, 1.99.0 in `rust-toolchain.toml`, and
-  `rust-version = "1.96"`]
+- **Crates:** the 15 packages in the workspace map in `AGENTS.md`; "Crates and layers" in
+  `docs/01-architecture.md` gives each one's job and the crates it may depend on
+- **Toolchain:** edition 2024; Rust 1.100.1 pinned in `rust-toolchain.toml`, with rustfmt and
+  Clippy; and the minimum supported Rust version (MSRV) 1.100, as `rust-version = "1.100"` in
+  `[workspace.package]` (the user's choice on 2026-12-02, noted on M0.1 in `docs/roadmap.md`)
 - **Check commands:** [FILL IN: the commands that must pass before you report done, for example
   `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
   and `cargo test --workspace --locked`]
-- **Lint configuration:** [FILL IN: where lints are set, for example `[workspace.lints]` in the
-  root `Cargo.toml`, plus `clippy.toml`]
+- **Lint configuration:** `[workspace.lints]` in the root `Cargo.toml`, which every member
+  inherits with `[lints] workspace = true`, and `clippy.toml`, which allows `unwrap` in tests only
 - **Dependency policy:** `dependencies.md` in this folder. No third-party crate is approved, and
   `nadir-core` 0.4 is the one first-party crate planned (ADR-0004)
 - **Unsafe policy:** forbidden everywhere, with `#![forbid(unsafe_code)]` in every crate and no

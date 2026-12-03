@@ -51,10 +51,10 @@ These are summarized from `AGENTS.md`, which is authoritative.
 
 ## Development setup
 
-You need [rustup](https://rustup.rs). From M0.1, `rust-toolchain.toml` pins
-the toolchain and rustup installs it the first time you run `cargo` in the
-repository. No system packages are needed: the engine uses Rust's standard
-library and `nadir-core`, which Cargo downloads.
+You need [rustup](https://rustup.rs). `rust-toolchain.toml` pins the
+toolchain, Rust 1.100.1, and rustup installs it the first time you run
+`cargo` in the repository. No system packages are needed: the engine uses
+Rust's standard library and `nadir-core`, which Cargo downloads.
 
 | System | You need |
 | :- | :- |
