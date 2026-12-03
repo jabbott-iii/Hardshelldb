@@ -59,7 +59,8 @@ safely is a vulnerability:
 - **Database and WAL files**, including files from other people or damaged
   ones. Opening one must not crash, hang, exhaust memory, or write outside
   the database's own files.
-- **CSV input** to the CLI's import.
+- **CSV input** to the shell's import, and to the server's `COPY` (from
+  M11).
 - **Wire-protocol messages** to `hardshelldb` (from M11), before and after
   authentication.
 
@@ -103,4 +104,5 @@ roadmap task M14.7 reviews it against the code before 1.0.
   CI runs them on every change from M0.8, the task that adds the CI
   workflow. Crash campaigns under a fault-injecting file system arrive in
   M2.6 (`docs/04-quality.md`).
-- CI actions are pinned by commit SHA, with read-only default permissions.
+- CI actions are pinned by commit SHA, and each workflow gives its token no
+  permissions by default, granting each job only what it needs.
