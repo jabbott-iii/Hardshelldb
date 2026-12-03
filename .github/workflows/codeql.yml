@@ -47,15 +47,20 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # CodeQL fails when a language has no source files, so the Rust steps
+      # wait until the repository has Rust code (roadmap task M0.1), and then
+      # run on every change. The `actions` job always runs.
       - name: "Initialize CodeQL"
+        if: matrix.language != 'rust' || hashFiles('**/*.rs') != ''
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-          # More security queries, because many modules read hostile input
-          # (`.claude/rules/untrusted-input.md`).
+          # More security queries, because many modules will read hostile
+          # input (`docs/threat-model.md`).
           queries: security-extended
       - name: "Analyze"
+        if: matrix.language != 'rust' || hashFiles('**/*.rs') != ''
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:${{ matrix.language }}"
