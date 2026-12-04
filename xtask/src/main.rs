@@ -13,9 +13,9 @@
 // limitations under the License.
 
 //! `xtask` is hardshellDB's own build tool, run as `cargo xtask <command>` through the alias in
-//! `.cargo/config.toml`. It holds the checks of the project's own rules and the full gate that a
-//! change must pass; later tasks add the fuzzer, the benchmarks' runner, coverage, and the crash
-//! and concurrency campaigns.
+//! `.cargo/config.toml`. It holds the checks of the project's own rules, the full gate that a
+//! change must pass, and the fuzzer; later tasks add the benchmarks' runner, coverage, and the
+//! crash and concurrency campaigns.
 //!
 //! It is a tool, not part of the engine: it may use any package in the workspace, and nothing
 //! may depend on it. It uses `hardshell-core` for argument parsing and its error trait, and
@@ -33,6 +33,8 @@
 //!   - [`headers`]: the Apache-2.0 header starts every source file, manifest, and workflow.
 //!   - [`release_no_testing`]: no release build turns on the test fakes, and no code branches
 //!     on `cfg!(test)`.
+//!   - [`fuzz`]: `fuzz-smoke`, mutation fuzzing of the [`fuzz_targets`], with inputs from
+//!     [`fuzz_inputs`].
 //! - What the commands read:
 //!   - [`metadata`], over [`json`] and [`cargo`]: the packages and dependencies that
 //!     `cargo metadata` reports.
@@ -59,6 +61,9 @@ mod deps;
 mod error;
 #[cfg(test)]
 mod fixture;
+mod fuzz;
+mod fuzz_inputs;
+mod fuzz_targets;
 mod gate;
 mod headers;
 mod json;
@@ -91,7 +96,17 @@ commands:
   headers             every source file, manifest, and workflow starts with the license header
   release-no-testing  no release build turns on hardshell-os's `testing` feature, and no
                       code branches on cfg!(test)
+  fuzz-smoke          replay each fuzz target's corpus in fuzz/corpus/<target>/, then fuzz
+                      it with mutated inputs, saving failures to fuzz/crashes/<target>/
   help                print this message
+
+fuzz-smoke options:
+  --target <name>     fuzz only this target, from xtask/src/fuzz_targets.rs
+  --secs <n>          seconds of mutated inputs for each target (default 60)
+  --seed <n>          the seed that chooses the mutations (default 0)
+  --timeout-ms <n>    an input that runs longer is a hang (default 1000)
+  --max-rss-mb <n>    the limit on peak memory, checked on Linux only (default 2048)
+  --replay <file>     run only this saved input through --target
 
 Run the full gate as `cargo --locked xtask ci`.
 ";
@@ -120,12 +135,21 @@ fn main() -> ExitCode {
 fn run(mut args: Args, root: &Path, out: &mut dyn Write) -> Result<bool, Error> {
     let command = args.subcommand();
     let help = args.flag("--help") || args.flag("-h");
+    // Only `fuzz-smoke` takes options, so every other command leaves them for `finish` to
+    // reject.
+    let fuzz_options = match command.as_deref() {
+        Some("fuzz-smoke") => Some(fuzz::Options::take(&mut args)?),
+        _ => None,
+    };
     if let Some(argument) = args.finish()?.into_iter().next() {
         return Err(Error::ExtraArgument { argument });
     }
     if help {
         out.write_all(USAGE.as_bytes())?;
         return Ok(true);
+    }
+    if let Some(options) = fuzz_options {
+        return fuzz::run(root, &options, out);
     }
     let Some(command) = command else {
         return Err(Error::MissingCommand);
@@ -166,7 +190,13 @@ mod tests {
 
     #[test]
     fn help_prints_the_usage() {
-        for args in [&["help"][..], &["--help"], &["-h"], &["deps", "--help"]] {
+        for args in [
+            &["help"][..],
+            &["--help"],
+            &["-h"],
+            &["deps", "--help"],
+            &["fuzz-smoke", "--help"],
+        ] {
             let (result, out) = run_with(args);
             assert!(result.unwrap(), "{args:?}");
             assert_eq!(out, USAGE, "{args:?}");
@@ -206,5 +236,28 @@ mod tests {
             result,
             Err(Error::Args(ArgsError::Unexpected { argument })) if argument == "--frobnicate"
         ));
+    }
+
+    #[test]
+    fn only_fuzz_smoke_takes_fuzz_options() {
+        let (result, _) = run_with(&["deps", "--secs", "5"]);
+        assert!(matches!(
+            result,
+            Err(Error::Args(ArgsError::Unexpected { argument })) if argument == "--secs"
+        ));
+    }
+
+    #[test]
+    fn fuzz_smoke_runs_a_target() {
+        let (result, out) = run_with(&["fuzz-smoke", "--target", "varint", "--secs", "0"]);
+        assert!(result.unwrap());
+        assert!(out.ends_with("\nfuzz-smoke: ok\n"), "{out}");
+    }
+
+    #[test]
+    fn fuzz_smoke_rejects_an_extra_argument() {
+        let (result, out) = run_with(&["fuzz-smoke", "extra"]);
+        assert!(matches!(result, Err(Error::ExtraArgument { argument }) if argument == "extra"));
+        assert_eq!(out, "");
     }
 }

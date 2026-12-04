@@ -80,3 +80,40 @@ fn an_unknown_option_exits_with_2() {
         "{stderr}"
     );
 }
+
+#[test]
+fn fuzz_smoke_fuzzes_a_target_and_exits_with_0() {
+    let output = xtask(&["fuzz-smoke", "--target", "varint", "--secs", "1"]);
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = text(output.stdout);
+    assert!(
+        stdout.starts_with(
+            "fuzz-smoke: seed 0, 1 s per target, timeout 1000 ms, memory limit 2048 MB\n"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("\nvarint: 23 corpus inputs and "),
+        "{stdout}"
+    );
+    assert!(
+        stdout.ends_with(", 0 failures\nfuzz-smoke: ok\n"),
+        "{stdout}"
+    );
+    assert_eq!(text(output.stderr), "");
+}
+
+#[test]
+fn fuzz_smoke_rejects_an_unknown_target_with_2() {
+    let output = xtask(&["fuzz-smoke", "--target", "nope"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(text(output.stdout), "");
+    let stderr = text(output.stderr);
+    assert!(
+        stderr.starts_with(
+            "error: unknown fuzz target `nope`; the targets are varint\n\nusage: cargo xtask \
+             <command>\n"
+        ),
+        "{stderr}"
+    );
+}

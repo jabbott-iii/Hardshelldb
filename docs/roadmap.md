@@ -219,12 +219,35 @@ locally and in CI on all six targets, before any engine code exists.
   - Verify: `cargo --locked xtask ci` (expect every step `ok`); `cargo test -p xtask --locked`
     (expect each check's fixture tests to pass)
 
-- [ ] **M0.6 — xtask: fuzz-smoke harness**
+- [x] **M0.6 — xtask: fuzz-smoke harness**
   - Note (from M0.3): beyond not panicking, the `varint` target can check that every accepted
     input re-encodes to the bytes it took, as `check_against_model` in
     `crates/core/src/varint.rs` does. The seeds can come from that file's tests: one valid
     varint of each width from 1 to 10 bytes, and the rejected inputs in `rejects_truncated`,
     `rejects_overlong`, and `rejects_overflow`.
+  - Note (2026-12-04): built as "Fuzzing" in `docs/subsystems/xtask.md` describes.
+    `cargo xtask fuzz-smoke --secs 60 --target varint` replayed the 23 seeds, then tried
+    313,959,660 mutated inputs in 60 s with no failure, on this session's Linux machine.
+    `cargo test -p xtask --locked fuzz` runs 53 unit tests and 2 tests of the built binary, one
+    of which fuzzes `varint` for 1 s.
+  - Note (2026-12-04): the `varint` target does what the note from M0.3 suggests, and also
+    checks that `decode_u64` and `decode_i64` agree. Its seeds are that note's list: the
+    smallest value of each width (`valid-01.bin` to `valid-10.bin`), the rejected inputs
+    (`truncated-*`, `overlong-*`, and `overflow-*`), and `ac 02 ff` (`trailing-1.bin`).
+    `varint_seeds_are_what_their_names_say` checks each file against the decoder.
+  - Note (2026-12-04): the planted-panic test runs in a temporary workspace and saves the input
+    in that workspace's `fuzz/crashes/planted/`. From the seed `FUZz`, the fuzzer finds the
+    prefix `FUZZ` after 83 mutated inputs (seed 0), well inside the limits of 10,000 inputs and
+    10 s.
+  - Note (2026-12-04): the code settled what the spec left open. The default seed is 0, fixed
+    like `NADIR_SEED`'s default, so a run without `--seed` repeats the last one. A crash file is
+    named by the input's CRC-32C. A target stops at its first finding, and a hang or a memory
+    finding stops the whole run. `--replay` rejects `--secs` and `--seed`, which it can't use.
+    The new `.gitattributes` marks `fuzz/**` as binary, so Git never changes a seed's bytes.
+  - Note (2026-12-04): a target that overflows its stack or fails to allocate aborts the whole
+    process, which Rust can't catch, so the run fails without saving the input. Rerunning with
+    the seed it printed reaches the same input again. Saving that input would need the fuzzer to
+    run each target in a child process; no task plans it yet.
   - Depends: M0.3, M0.5
   - Do:
     - Build `fuzz-smoke` in `docs/subsystems/xtask.md`, with its first target, `varint`, and seeds
@@ -255,6 +278,12 @@ locally and in CI on all six targets, before any engine code exists.
   - Note (from M0.11): until CI exists, the gate job in `.github/workflows/release.yml` runs
     rustfmt, Clippy, and the tests itself. Once `ci.yml` runs the full gate, the release gate can
     check instead that CI passed on the tagged commit, as Nadir's does.
+  - Note (from M0.6): `cargo xtask fuzz-smoke --secs 60` runs every target for 60 s and exits
+    with status 1 on any finding, which it saves under `fuzz/crashes/` (ignored by Git). Its
+    default seed is fixed at 0, so a daily run that should try new inputs passes a changing
+    `--seed`, such as the run number; the run prints its seed first. The memory check runs on
+    Linux only, and `memory_is_not_checked_off_linux` in `xtask/src/fuzz.rs` is the one test
+    that runs only on macOS and Windows; no session has run it yet.
   - Depends: M0.5, M0.6
   - Do:
     - Add `.github/workflows/ci.yml` as "Continuous integration" in `docs/04-quality.md`

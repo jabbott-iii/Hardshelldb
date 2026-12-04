@@ -1,0 +1,3 @@
+# Fuzz inputs are raw bytes: Git must never change their line endings, or a
+# seed would reach the fuzzer differently on Windows (docs/subsystems/xtask.md).
+/fuzz/** binary

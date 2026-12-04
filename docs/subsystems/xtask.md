@@ -30,12 +30,12 @@ overflow checks and debug assertions still on, so they catch bugs while it runs.
 command that `xtask` runs gets `--locked`, so a stale `Cargo.lock` fails instead of being
 rewritten. The one exception is `cargo fmt`, which reads no lock file and rejects the flag.
 
-M0.5 built the gate and the five checks below as this document describes them. `xtask` reads its
-command line with `hardshell_core::args` (`subsystems/core.md`), so its build holds
-`hardshell-core` and, through it, `nadir-core` 0.4, and nothing else. Each command prints its
-problems on standard output and exits with status 0 when it finds none and 1 when it finds any.
-When the command line is wrong, it prints the error and the usage on standard error and exits with
-status 2. `cargo xtask help` lists the commands.
+M0.5 built the gate and the five checks below as this document describes them, and M0.6 built the
+fuzzer. `xtask` reads its command line with `hardshell_core::args` (`subsystems/core.md`), so its
+build holds `hardshell-core` and, through it, `nadir-core` 0.4, and nothing else. Each command
+prints its problems on standard output and exits with status 0 when it finds none and 1 when it
+finds any. When the command line is wrong, it prints the error and the usage on standard error and
+exits with status 2. `cargo xtask help` lists the commands.
 
 ## The full gate: `ci` (M0.5)
 
@@ -136,25 +136,65 @@ what code does.
 ## Fuzzing: `fuzz-smoke` (M0.6)
 
 ```bash
-cargo xtask fuzz-smoke --secs 60 --target sql --seed 7
+cargo xtask fuzz-smoke --secs 60 --target varint --seed 7
 ```
 
-- Each target is a function from bytes to a result, registered in `xtask/src/fuzz_targets.rs`.
-  Without `--target`, every target runs for `--secs` seconds each (60 by default).
-- A run first replays every file in `fuzz/corpus/<target>/`, then mutates them: bit flips, byte
-  insertions and deletions, splices of two inputs, interesting integers at random offsets, and
-  each target's own structure-aware mutations, such as swapping SQL keywords or fixing up a page's
-  checksum so the mutation reaches the code behind it.
-- A panic is caught with `std::panic::catch_unwind`. A watchdog thread flags any input that runs
-  longer than `--timeout-ms` (1,000 by default) as a hang; because a thread can't be stopped from
-  outside, the run saves the input and exits with a failure. On Linux, the run also reads its peak
-  resident memory from `/proc/self/status` and fails above `--max-rss-mb` (2,048 by default); on
-  macOS and Windows that check is skipped and the run says so.
-- Each finding is saved as `fuzz/crashes/<target>/<kind>-<hash>.bin`, which Git ignores, with a
-  command that replays it: `cargo xtask fuzz-smoke --target <target> --replay <file>`. After the
-  bug is fixed, the input moves to `fuzz/corpus/<target>/`, so every later run checks it.
-- The inputs depend only on `--seed` and the corpus, so a run can be repeated exactly; only how
-  many inputs fit in `--secs` varies.
+A fuzzer feeds code a large number of generated inputs and reports each one that makes it fail.
+This one is a mutation fuzzer: it changes known inputs at random, without seeing which branches
+they reach ("Why the project's own tooling" says what that costs). Built in M0.6 as described
+here.
+
+- Each target is a function from bytes to a result, registered in `xtask/src/fuzz_targets.rs`
+  with its name, the longest input that mutation makes, and an optional mutation of its own. It
+  returns `Ok` when the code under test accepted or rejected the input correctly, and an error
+  when the code broke a rule the target checks: the `varint` target, for example, checks that
+  every accepted input re-encodes to the bytes it was read from, and that the signed and
+  unsigned decoders agree. Without `--target`, every target runs for `--secs` seconds each (60
+  by default).
+- A run first replays every file in `fuzz/corpus/<target>/`, in name order, skipping names that
+  start with `.`, such as `.DS_Store`; a missing folder, or an entry that isn't a file, is a
+  problem. Then it tries mutated inputs until `--secs` runs out. Each starts from a random corpus
+  file (or the empty input, when there are none) and takes one to four mutations: bit flips,
+  insertions of 1–8 random bytes, deletions of 1–8 bytes, splices of its prefix with another
+  file's suffix, interesting integers (such as 0, 127, 128, 2³¹ − 1, and −1) written in 1, 2, 4,
+  or 8 bytes in either byte order at a random offset, and the target's own structure-aware
+  mutations, such as swapping SQL keywords or fixing up a page's checksum so the mutation reaches
+  the code behind it. `--secs` limits only the mutated inputs: the corpus is always replayed in
+  full, because it holds every input that ever failed, and `--secs 0` replays the corpus alone.
+- The inputs run on a thread of their own, and the calling thread checks on it every tenth of
+  the timeout, and at least every 100 ms. A panic is caught with `std::panic::catch_unwind`. An
+  input still running after `--timeout-ms` (1,000 by default) is a hang. A thread can't be
+  stopped from outside, so the run saves the input, leaves the thread behind, and stops, skipping
+  the targets after it. On Linux, each check also reads the process's peak resident memory
+  (`VmHWM` in `/proc/self/status`) and fails above `--max-rss-mb` (2,048 by default, in
+  mebibytes of 2²⁰ bytes), blaming the input running at that moment; it checks once more after
+  each target's last input, when no input is to blame. Peak memory never goes down, so this
+  finding stops the run too. On macOS and Windows the memory check is skipped, and the run says
+  so.
+- A target stops at its first finding. Each finding is saved as
+  `fuzz/crashes/<target>/<kind>-<crc>.bin`, which Git ignores, where the kind is `panic`,
+  `check`, `hang`, or `memory`, and `<crc>` is the input's CRC-32C in eight hex digits, so the
+  same input always lands in the same file. Its problem line ends with the command that replays
+  it: `cargo xtask fuzz-smoke --target <target> --replay <file>`, which runs that one input with
+  the same checks and saves nothing. After the bug is fixed, the input moves to
+  `fuzz/corpus/<target>/`, so every later run checks it. `.gitattributes` marks everything under
+  `fuzz/` as binary, so Git never changes a seed's line endings on Windows.
+- The inputs depend only on `--seed` (0 by default), the target's name, and the corpus, so a run
+  can be repeated exactly; only how many inputs fit in `--secs` varies. The seed and the target's
+  name choose a PCG32 stream (`hardshell_core::rng`), so adding a target doesn't change another's
+  inputs.
+- A target that overflows its stack, or fails to allocate memory, aborts the whole process, and
+  Rust can't catch either. The run then ends with a failing exit status but without saving the
+  input. Rerunning with the seed that the run prints first reaches the same input again.
+
+The run prints its settings, then one line for each target, then the problem lines and a last
+line, as the other checks do:
+
+```text
+fuzz-smoke: seed 0, 60 s per target, timeout 1000 ms, memory limit 2048 MB
+varint: 23 corpus inputs and 313959660 mutated inputs in 60.0 s, 0 failures
+fuzz-smoke: ok
+```
 
 | Target | What it feeds | Task |
 | :- | :- | :- |
@@ -272,7 +312,8 @@ and the budgets; `subsystems/bench.md` specifies it.
 6. `unsafe-audit` fails on every `unsafe` token outside comments and literals, and on every crate
    root without `#![forbid(unsafe_code)]`.
 7. `fuzz-smoke` with the same seed and corpus tries the same inputs in the same order.
-8. Every input that made a target panic or hang is saved, and replaying it reproduces the failure.
+8. Every input that made a target panic, fail its check, or hang is saved, and replaying it
+   reproduces the failure.
 9. A failing `crash` iteration replays exactly from its seed and number.
 10. `xtask` depends on no package from outside the workspace except `nadir-core`, which it reaches
     through `hardshell-core` (ADR-0004).
@@ -296,9 +337,16 @@ and the budgets; `subsystems/bench.md` specifies it.
   byte and C strings, character literals, lifetimes such as `'unsafe_name`, and raw identifiers;
   and, for JSON, every kind of value, escapes with surrogate pairs, each error with its byte offset,
   and nesting at and past the limit. Property tests check that neither panics on random text.
-- **Fuzzer (M0.6).** A test runs the same seed twice and compares the logs of inputs tried
-  (invariant 7). A test-only target that panics on one 4-byte prefix must be found from a seed
-  within a fixed number of inputs, and its saved file must reproduce the panic (invariant 8).
+- **Fuzzer (M0.6).** `the_same_seed_and_corpus_give_the_same_inputs` generates 10,000 inputs
+  twice from one seed and corpus and compares them (invariant 7); other tests check that another
+  seed or target name gives other inputs, that the corpus comes first, and what each mutation
+  does. `finds_a_planted_panic_within_10_s_and_saves_it` fuzzes a test-only target that panics on
+  the 4-byte prefix `FUZZ`, from the seed `FUZz`, and must find it within 10,000 mutated inputs
+  and 10 s; its saved file must reproduce the panic on replay (invariant 8). Other test-only
+  targets fail their check, hang until the test lets them go, and run while a 1 MB memory limit
+  is checked, and each finding is saved and checked the same way. For the `varint` target,
+  `varint_seeds_are_what_their_names_say` checks each seed against the decoder, and
+  `varint_passes_its_corpus_and_mutations` runs the corpus and 100,000 mutated inputs.
 - **Documentation check (M0.9).** Fixture roadmaps, decision logs, and feature lists, each with one
   planted problem, give exactly that problem's line.
 - **Crash campaign (M2.6).** A test runs the campaign against a `FaultVfs` configured to report

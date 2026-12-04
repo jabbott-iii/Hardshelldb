@@ -106,8 +106,8 @@ command.
 - Unit tests beside the code; integration tests in each crate's `tests/`.
 - SQL behavior in `tests/slt/<area>/<feature>.slt`, matched by SQLSTATE
   codes, never message text.
-- A new parser or decoder registers a fuzz target with seeds in
-  `fuzz/corpus/<target>/`.
+- A new parser or decoder registers a fuzz target in
+  `xtask/src/fuzz_targets.rs`, with seeds in `fuzz/corpus/<target>/`.
 - A storage change answers the "Storage changes" checklist in "Review
   checklists" in `docs/04-quality.md`.
 

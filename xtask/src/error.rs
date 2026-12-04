@@ -26,6 +26,8 @@ use std::{fmt, io};
 use hardshell_core::args::ArgsError;
 use hardshell_core::{SqlError, SqlState};
 
+use crate::fuzz_targets::TARGETS;
+
 /// Why an `xtask` command couldn't run, or couldn't write its report.
 #[derive(Debug)]
 pub(crate) enum Error {
@@ -43,6 +45,18 @@ pub(crate) enum Error {
         /// The argument as it was given.
         argument: String,
     },
+    /// `fuzz-smoke --target` named a target that isn't registered.
+    UnknownTarget {
+        /// The name as it was given.
+        name: String,
+    },
+    /// `fuzz-smoke --replay` came without `--target`, so the input has nothing to run through.
+    ReplayNeedsTarget,
+    /// `fuzz-smoke --replay` came with an option that only a fuzz run uses.
+    NotWithReplay {
+        /// The option, such as `--secs`.
+        option: &'static str,
+    },
     /// Writing the report failed, for example because standard output was closed.
     Output(io::Error),
 }
@@ -54,7 +68,10 @@ impl Error {
             Error::Args(_)
             | Error::MissingCommand
             | Error::UnknownCommand { .. }
-            | Error::ExtraArgument { .. } => true,
+            | Error::ExtraArgument { .. }
+            | Error::UnknownTarget { .. }
+            | Error::ReplayNeedsTarget
+            | Error::NotWithReplay { .. } => true,
             Error::Output(_) => false,
         }
     }
@@ -79,6 +96,16 @@ impl fmt::Display for Error {
             Error::MissingCommand => f.write_str("no command given"),
             Error::UnknownCommand { name } => write!(f, "unknown command `{name}`"),
             Error::ExtraArgument { argument } => write!(f, "unexpected argument `{argument}`"),
+            Error::UnknownTarget { name } => {
+                let known: Vec<&str> = TARGETS.iter().map(|target| target.name).collect();
+                write!(
+                    f,
+                    "unknown fuzz target `{name}`; the targets are {}",
+                    known.join(", ")
+                )
+            }
+            Error::ReplayNeedsTarget => f.write_str("`--replay` needs `--target`"),
+            Error::NotWithReplay { option } => write!(f, "`{option}` doesn't apply to `--replay`"),
             Error::Output(_) => f.write_str("failed to write the report"),
         }
     }
@@ -89,9 +116,12 @@ impl StdError for Error {
         match self {
             Error::Args(error) => Some(error),
             Error::Output(error) => Some(error),
-            Error::MissingCommand | Error::UnknownCommand { .. } | Error::ExtraArgument { .. } => {
-                None
-            }
+            Error::MissingCommand
+            | Error::UnknownCommand { .. }
+            | Error::ExtraArgument { .. }
+            | Error::UnknownTarget { .. }
+            | Error::ReplayNeedsTarget
+            | Error::NotWithReplay { .. } => None,
         }
     }
 }
@@ -100,9 +130,12 @@ impl SqlError for Error {
     fn sqlstate(&self) -> SqlState {
         match self {
             Error::Args(error) => error.sqlstate(),
-            Error::MissingCommand | Error::UnknownCommand { .. } | Error::ExtraArgument { .. } => {
-                SqlState::INVALID_PARAMETER_VALUE
-            }
+            Error::MissingCommand
+            | Error::UnknownCommand { .. }
+            | Error::ExtraArgument { .. }
+            | Error::UnknownTarget { .. }
+            | Error::ReplayNeedsTarget
+            | Error::NotWithReplay { .. } => SqlState::INVALID_PARAMETER_VALUE,
             Error::Output(_) => SqlState::IO_ERROR,
         }
     }
@@ -155,6 +188,11 @@ mod tests {
             Error::ExtraArgument {
                 argument: "extra".to_owned(),
             },
+            Error::UnknownTarget {
+                name: "nope".to_owned(),
+            },
+            Error::ReplayNeedsTarget,
+            Error::NotWithReplay { option: "--secs" },
         ];
         let lines: Vec<String> = errors.iter().map(|error| chain(error)).collect();
         assert_eq!(
@@ -163,6 +201,9 @@ mod tests {
                 "no command given",
                 "unknown command `frobnicate`",
                 "unexpected argument `extra`",
+                "unknown fuzz target `nope`; the targets are varint",
+                "`--replay` needs `--target`",
+                "`--secs` doesn't apply to `--replay`",
             ]
         );
         for error in &errors {
