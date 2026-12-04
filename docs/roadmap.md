@@ -102,7 +102,14 @@ locally and in CI on all six targets, before any engine code exists.
     `make release VERSION=v0.1.0 DRY_RUN=1` on `main` (expect the checks to pass and the tag and
     push to be printed); the workflow's run for `v0.1.0` (expect 14 crates on crates.io at 0.1.0)
 
-- [ ] **M0.2 — core: errors and SQLSTATE codes**
+- [x] **M0.2 — core: errors and SQLSTATE codes**
+  - Note (2026-12-04): `hardshell_core::SqlState` holds 48 codes, every one that `docs/` cites,
+    each checked against Table A.1 of PostgreSQL 19.0's documentation (appendix A). A later task
+    that needs another code adds it to `crates/core/src/sqlstate.rs` and to the test's copy of
+    the table, from the same appendix. A malformed code fails the build: planting `xx001` and
+    `xx01` in a copy of the crate failed `cargo build` with each guard's message.
+  - Note: the error pattern is on `SqlError`'s doc comment: one lowercase line, the wrapped
+    error kept as `source()` and not repeated in the message, and a code for every variant.
   - Depends: M0.1
   - Do:
     - Build "Errors and SQLSTATE codes" in `docs/subsystems/core.md`: the SQLSTATE type with every
@@ -570,6 +577,9 @@ ready for the SQL layers to use.
 prints back to equivalent SQL.
 
 - [ ] **M5.1 — sql: lexer**
+  - Note (from M0.2): `hardshell_core::SqlError` is the trait every error enum implements, and
+    `docs/subsystems/sql.md` sketches this crate's error type as a struct of the same name. Give
+    the struct another name, such as `ParseError`, so the two don't clash.
   - Depends: M0.2, M0.6
   - Do:
     - Build the lexer in `docs/subsystems/sql.md` (ADR-0016, a hand-written parser with limits).

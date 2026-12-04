@@ -1,14 +1,14 @@
 # Subsystem: `hardshell-core`
 
 `hardshell-core` is layer 0 of the workspace: the small pieces every other crate needs and that
-depend on nothing but `std` and `nadir-core`. It will hold the error conventions and SQLSTATE codes,
-the CRC-32C checksum, variable-length integers, the logging hook that libraries report through, thin
-wrappers over `nadir-core` for random numbers, property tests, argument parsing, and UTC timestamps,
-and later a CSV codec. It will guarantee that none of these panics on input, that the checksum and
-integer formats never change once a file uses them, and that a library crate never prints. ADR-0004
-(first-party dependencies only, with `nadir-core` 0.4 behind wrapper modules) and ADR-0006 (safety
-over speed, including keyed hashing of user data) shaped it, and ADR-0014 (CRC-32C on every page and
-frame) fixes its checksum.
+depend on nothing but `std` and `nadir-core`. It holds the error conventions and SQLSTATE codes
+(M0.2). It will also hold the CRC-32C checksum, variable-length integers, the logging hook that
+libraries report through, thin wrappers over `nadir-core` for random numbers, property tests,
+argument parsing, and UTC timestamps, and later a CSV codec. It will guarantee that none of these
+panics on input, that the checksum and integer formats never change once a file uses them, and that
+a library crate never prints. ADR-0004 (first-party dependencies only, with `nadir-core` 0.4 behind
+wrapper modules) and ADR-0006 (safety over speed, including keyed hashing of user data) shaped it,
+and ADR-0014 (CRC-32C on every page and frame) fixes its checksum.
 
 ## Why one small foundation crate
 
@@ -32,27 +32,29 @@ and nothing else (ADR-0004). Two parts of `nadir-core` are deliberately not used
 
 ## Errors and SQLSTATE codes
 
-Planned in M0.2. Every crate will have one error enum that implements `Display` and
-`std::error::Error`, and every variant will map to one PostgreSQL SQLSTATE code: the
-five-character code that PostgreSQL clients use to tell errors apart, such as `XX001`
-(`data_corrupted`). `hardshell-core` defines the code type, a constant for each code the project
-uses, and the trait every error implements.
+Built in M0.2. Every crate has one error enum that implements `Display` and `std::error::Error`,
+and every variant maps to one PostgreSQL SQLSTATE code: the five-character code that PostgreSQL
+clients use to tell errors apart, such as `XX001` (`data_corrupted`). `hardshell-core` defines
+the code type, a constant for each code the project uses, and the trait every error implements.
+Both are at the crate root, as `hardshell_core::SqlState` and `hardshell_core::SqlError`.
 
-Planned in M0.2; the code settles the details.
+Built in M0.2 as sketched here; the API reference generated from the code is authoritative.
 
 ```rust
 /// A five-character SQLSTATE code, such as `XX001`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SqlState([u8; 5]);
+pub struct SqlState(&'static str);
 
 impl SqlState {
-    pub const DATA_CORRUPTED: SqlState = SqlState(*b"XX001");
-    pub const IO_ERROR: SqlState = SqlState(*b"58030");
-    pub const FEATURE_NOT_SUPPORTED: SqlState = SqlState(*b"0A000");
-    // … one constant for each code the project uses, with PostgreSQL's name.
+    pub const DATA_CORRUPTED: SqlState = SqlState::new("XX001");
+    pub const IO_ERROR: SqlState = SqlState::new("58030");
+    pub const FEATURE_NOT_SUPPORTED: SqlState = SqlState::new("0A000");
+    // … one constant for each code the project uses, named after PostgreSQL's condition name.
 
-    pub fn as_str(&self) -> &str { /* … */ }
+    pub const fn as_str(&self) -> &'static str;
 }
+
+impl std::fmt::Display for SqlState { /* writes the five characters */ }
 
 /// Implemented by every error enum in the workspace.
 pub trait SqlError: std::error::Error {
@@ -60,10 +62,26 @@ pub trait SqlError: std::error::Error {
 }
 ```
 
-Each constant's doc comment will name the PostgreSQL condition, such as `data_corrupted`, so a
-reader can look it up in appendix A of PostgreSQL's documentation. Messages follow `rust.md`:
-lowercase, no trailing period, with context (a page number, a byte position) added where an
-error crosses a layer, and the original error kept as `source()`.
+The code settled these details:
+
+- **The constants are the only values.** The constructor is private, and other crates use the
+  constants, so a code can't be misspelled outside `hardshell-core`. It holds 48 codes: every
+  code that `docs/` cites, each checked against Table A.1 in Appendix A of PostgreSQL 19.0's
+  documentation. A task that needs another code adds it there, with its condition name copied
+  from the same table, and in the test's copy of the table.
+- **A malformed code fails the build.** The constructor is a `const fn` that panics unless the
+  code is five ASCII digits or uppercase letters. Every constant is also listed in an unnamed
+  free constant, which Rust always evaluates; an associated constant alone is evaluated only
+  where code uses it, so a code that nothing used yet would escape the check.
+- **The code is stored as `&'static str`** rather than the sketch's `[u8; 5]`, so `as_str`
+  needs no UTF-8 check at run time.
+
+Each error enum follows the rules on `SqlError`'s doc comment. Its `Display` is one line in
+lowercase with no trailing period (`rust.md`), with context such as a page number or a byte
+position added where an error crosses a layer. A variant that wraps another error returns it as
+`source()`, and its own message doesn't repeat the inner message: callers join an error and its
+sources with `: `, as in `failed to read page 7: permission denied`. Every variant reports a code
+from the constants.
 
 ## CRC-32C
 
@@ -237,7 +255,7 @@ Malformed input, such as a quote that never closes or text after a closing quote
 
 | Invariant | Test | Task |
 | :- | :- | :- |
-| 1 | `sqlstate::tests::codes_are_well_formed`, and a test that checks each constant against a list copied from PostgreSQL's appendix A | M0.2 |
+| 1 | `sqlstate::tests::codes_are_well_formed`, and `codes_match_postgresql_appendix_a`, which checks each constant's code and name against a list copied from Table A.1 of PostgreSQL 19.0's appendix A; `new_rejects_*` check the constructor's guard | M0.2 |
 | 2 | `crc32c::tests::matches_check_value` and `matches_rfc3720_vectors` | M0.3 |
 | 3 | `crc32c::tests::split_updates_match_one_shot`, a property test over random inputs and split points | M0.3 |
 | 4, 5 | `varint::tests::round_trips_every_width`, property tests over random values, and tests for each rejected form: `rejects_truncated`, `rejects_overlong`, `rejects_overflow`; the `varint` fuzz target in `cargo xtask fuzz-smoke` | M0.3, M0.6 |
@@ -245,6 +263,11 @@ Malformed input, such as a quote that never closes or text after a closing quote
 | 7 | `rng::tests::sequence_is_fixed`, which compares the first values for fixed seeds with values recorded in the test; CI runs it on all six targets (M0.8) | M0.4 |
 | 8 | `csv::tests::round_trips_tables`, a property test | M8.1 |
 | 9 | One test per limit (`rejects_field_over_limit` and the rest), malformed-input tests that assert `22P04` with the line and column, and the `csv` fuzz target | M8.1 |
+
+The error pattern is tested by `sqlstate::tests::error_*`, on an example enum with one variant
+that wraps a `std::io::Error` and one that doesn't: it formats as one lowercase line, keeps its
+source, joins with that source into one line, and reports its code directly and through
+`dyn SqlError`. Each crate's own tests check its real messages and codes exactly (M0.2).
 
 The forwarding sink is tested in `tests/log_forward.rs`, which checks that a record logged in one
 module reaches `nadir-core`'s in-memory buffer with that module's target (M0.4).
