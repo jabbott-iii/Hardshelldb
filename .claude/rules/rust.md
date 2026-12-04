@@ -41,9 +41,9 @@ so they can fill them in.
 - **Unsafe policy:** forbidden everywhere, with `#![forbid(unsafe_code)]` in every crate and no
   planned exception (ADR-0005). An exception needs the user's approval, a benchmark that shows
   what it gains, and a new accepted architecture decision record (ADR) first
-- **Untrusted input:** none yet, because no code exists. `SECURITY.md` names the input to treat as
-  hostile: SQL text, database and WAL files, CSV imports, and wire-protocol messages. Each module
-  that reads one belongs here, with where its limits are defined
+- **Untrusted input:** none yet, because no code reads outside input. `SECURITY.md` names the
+  input to treat as hostile: SQL text, database and WAL files, CSV imports, and wire-protocol
+  messages. Each module that reads one belongs here, with where its limits are defined
 - **Errors:** one error enum per crate, implementing `Display` and `std::error::Error`, with every
   variant mapped to a PostgreSQL SQLSTATE code; no `unwrap()` in library code, and
   `expect("why")` only for true invariants ("Coding conventions" in `CONTRIBUTING.md`)
@@ -63,7 +63,8 @@ so they can fill them in.
   `hardshell-` prefix (`api.md` for `hardshellite`, `server.md` for `hardshelldb`)
 - **Test layout:** unit tests beside the code; integration tests in each crate's `tests/`; SQL
   behavior in `tests/slt/<area>/<feature>.slt`, matched by SQLSTATE codes, never message text;
-  and fuzz seeds in `fuzz/corpus/<target>/` ("Tests" in `CONTRIBUTING.md`). None exist yet
+  and fuzz seeds in `fuzz/corpus/<target>/` ("Tests" in `CONTRIBUTING.md`). Only unit tests
+  exist so far, in `hardshell-core` (M0.2)
 
 ## Decisions that are the user's
 
