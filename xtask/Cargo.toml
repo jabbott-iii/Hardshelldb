@@ -24,5 +24,10 @@ repository.workspace = true
 # (ADR-0022), so it is never published.
 publish = false
 
+[dependencies]
+# Argument parsing and the error trait. The dependency matrix in
+# `docs/01-architecture.md` lets `xtask` use any package in the workspace.
+hardshell-core = { path = "../crates/core" }
+
 [lints]
 workspace = true

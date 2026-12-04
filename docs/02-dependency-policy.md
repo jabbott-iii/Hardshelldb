@@ -14,8 +14,9 @@ In short, for this project (ADR-0004, first-party dependencies only):
   `jabbott-iii`. A crate from them still passes the rule's owner and source checks before use.
 - Every other package is third party. None is approved; the rule's **Approved exceptions** list
   is "none".
-- From M0.5, `cargo xtask deps` fails the build when `Cargo.lock` names a package that isn't a
-  workspace crate or `nadir-core` 0.4.
+- `cargo xtask deps` (M0.5) fails the full gate when the build can use a package that isn't a
+  workspace crate or on its allowlist, `xtask/deps-allowlist.txt`, which holds only `nadir-core`
+  0.4.
 
 ## Build-or-buy register
 
@@ -42,6 +43,8 @@ anything" says. A third-party row would also name its approval and its wrapping 
 | `NUMERIC` arithmetic | Built here | `hardshell-types` | M4.2 |
 | Date and time arithmetic | Built here | `hardshell-types` | ADR-0019, M4.3 |
 | Benchmark harness | Built here | `hardshell-bench` | M0.7 |
+| Checks of dependencies, layers, `unsafe` code, and license headers | Built here (`cargo-deny` is third party) | `xtask` | ADR-0004, M0.5 |
+| Reading `cargo metadata` output (JSON) | Built here: `std` has no JSON reader | `xtask` | M0.5 |
 | Fuzzer | Built here: a mutation fuzzer run by `cargo xtask fuzz-smoke` | `xtask` | M0.6 |
 | SQL logic test runner | Built here | `hardshellite` tests | M6.7 |
 | Coverage report | Undecided: rustc's `-C instrument-coverage` with rustup's `llvm-tools` component, if the user counts it as Platform | `xtask` | M0.10 |

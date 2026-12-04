@@ -20,6 +20,8 @@
 //! installed a sink first. The test harness prints to stdout itself, so this program has its own
 //! `main` (`harness = false` in `Cargo.toml`).
 
+#![forbid(unsafe_code)]
+
 use std::fmt;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};

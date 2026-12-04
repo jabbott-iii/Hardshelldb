@@ -2,14 +2,14 @@
 
 `xtask` is the project's own build tool: a binary in the workspace, run as `cargo xtask <command>`,
 that holds every check and harness Cargo doesn't provide. It runs the full gate that must pass
-before a change merges, checks the rules the project sets for itself (the dependency allowlist,
-the layer matrix, no `unsafe`, license headers, and no test code in release builds), fuzzes every
-parser of outside data, runs the crash and concurrency campaigns, checks the documentation, and
-measures coverage. It will guarantee that each check fails, with one line per problem, whenever the
-rule it checks is broken. ADR-0004 (first-party dependencies only) is why these tools are written
-here instead of installed, ADR-0005 (no `unsafe` code) and ADR-0020 (the Apache-2.0 header on
-every source file) are two of the rules it enforces, and ADR-0013 (a redo-only WAL) and ADR-0014
-(checksums and poisoned handles) define what the crash campaign checks.
+before a change merges, checks the rules the project sets for itself (the dependency allowlist, the
+layer matrix, no `unsafe`, license headers, and no test code in release builds), fuzzes every parser
+of outside data, runs the crash and concurrency campaigns, checks the documentation, and measures
+coverage. Each check fails, with one line per problem, whenever the rule it checks is broken.
+ADR-0004 (first-party dependencies only) is why these tools are written here instead of installed,
+ADR-0005 (no `unsafe` code) and ADR-0020 (the Apache-2.0 header on every source file) are two of the
+rules it enforces, and ADR-0013 (a redo-only WAL) and ADR-0014 (checksums and poisoned handles)
+define what the crash campaign checks.
 
 ## Why the project's own tooling
 
@@ -28,7 +28,14 @@ The cargo alias in `.cargo/config.toml` (M0.1) runs `xtask` with a `xtask` profi
 the dev profile with `opt-level = 3`: optimized, so fuzzing tries more inputs per second, with
 overflow checks and debug assertions still on, so they catch bugs while it runs. Every `cargo`
 command that `xtask` runs gets `--locked`, so a stale `Cargo.lock` fails instead of being
-rewritten.
+rewritten. The one exception is `cargo fmt`, which reads no lock file and rejects the flag.
+
+M0.5 built the gate and the five checks below as this document describes them. `xtask` reads its
+command line with `hardshell_core::args` (`subsystems/core.md`), so its build holds
+`hardshell-core` and, through it, `nadir-core` 0.4, and nothing else. Each command prints its
+problems on standard output and exits with status 0 when it finds none and 1 when it finds any.
+When the command line is wrong, it prints the error and the usage on standard error and exits with
+status 2. `cargo xtask help` lists the commands.
 
 ## The full gate: `ci` (M0.5)
 
@@ -51,19 +58,28 @@ test                 FAILED   31.0 s
 ...
 ```
 
-The gate runs every step even after one fails, so one run shows every problem, and exits with
-status 1 if any step failed. CI runs the same command on all six targets (M0.8), so a pass locally
-on Linux and a pass in CI mean the same thing.
+The gate runs every step even after one fails, so one run shows every problem, and exits with status
+1 if any step failed. Before each step it prints `==> <step>`, so the output of each `cargo`
+command, which goes straight to the terminal while it runs, sits under the name of its step. CI runs
+the same command on all six targets (M0.8), so a pass locally on Linux and a pass in CI mean the
+same thing.
 
 ## Dependency check: `deps` (M0.5)
 
 `cargo xtask deps` runs `cargo metadata --format-version 1 --locked --all-features` without a
-platform filter, so it sees the dependencies of every target, not only the host's. It fails on any
-package outside the workspace that `xtask/deps-allowlist.txt` doesn't list with the same name,
-version range, and source. The allowlist starts with one line, for `nadir-core` 0.4 from crates.io
-(ADR-0004). A Git or path dependency outside the workspace always fails. Adding a line is a change
-to the dependency policy: it needs the user's approval under `.claude/rules/dependencies.md`, and
-an entry in the register in `docs/02-dependency-policy.md`.
+platform filter, so it sees the dependencies of every target, not only the host's. `std` has no
+JSON reader, so `xtask` has a small one of its own, which limits nesting to 128 levels. The check
+fails on any package outside the workspace that `xtask/deps-allowlist.txt` doesn't list with the
+same name, version range, and source.
+
+Each line of the allowlist names a package, a version requirement, and a source, separated by
+spaces; lines that start with `#` are comments. The requirement is Cargo's default (caret) form, one
+to three numbers: `0.4` allows 0.4.0 up to, but not including, 0.5.0, and `1.2` allows 1.2.0 up to
+2.0.0. The source is the `source` field that `cargo metadata` prints, and only a registry can be
+allowed. The allowlist starts with one line, for `nadir-core` 0.4 from crates.io (ADR-0004). A Git
+or path dependency outside the workspace always fails, because nothing pins the code it holds.
+Adding a line is a change to the dependency policy: it needs the user's approval under
+`.claude/rules/dependencies.md`, and an entry in the register in `docs/02-dependency-policy.md`.
 
 ## Layer check: `layers` (M0.5)
 
@@ -83,11 +99,13 @@ Each failure names the package, the dependency, and the table's line in the docu
 
 `cargo xtask unsafe-audit` reads every `.rs` file in the workspace with a small Rust lexer that
 recognizes comments (including nested block comments), string, raw string, byte string, and
-character literals, and lifetimes. It fails on:
+character literals, lifetimes, and raw identifiers such as `r#unsafe`, which name a variable rather
+than use the keyword. It fails on:
 
 - any `unsafe` token outside comments and literals, with its file and line;
-- any crate root (`lib.rs`, `main.rs`, `build.rs`, and each file directly in `tests/`, `benches/`,
-  and `examples/`) without `#![forbid(unsafe_code)]`;
+- any crate root without `#![forbid(unsafe_code)]`. The crate roots are the source files of the
+  targets that `cargo metadata` lists for each member: its library, binaries, build script, tests,
+  benchmarks, and examples;
 - any library root without `#![doc(test(attr(forbid(unsafe_code))))]`, which extends the rule to
   doc tests;
 - a workspace manifest without `unsafe_code = "forbid"` in `[workspace.lints.rust]`, or a member
@@ -98,15 +116,22 @@ character literals, and lifetimes. It fails on:
 `cargo xtask headers` checks that every `.rs` file, every `Cargo.toml`, and every workflow in
 `.github/workflows/` starts with the Apache-2.0 header (ADR-0020), in `//` comments for Rust and
 `#` comments for TOML and YAML. The copyright line may name any four-digit year; the rest must
-match the header text the check holds, character for character.
+match the header text the check holds, character for character. A line may end with `\r\n`,
+because Git can check files out with Windows line endings. The checks that read source files
+(`unsafe-audit`, `headers`, and `release-no-testing`) skip the workspace's `target/` folder and
+every hidden folder, such as `.git/`, and report a symbolic link instead of following it; `headers`
+lists the files in `.github/workflows/` itself.
 
 ## Test code in release builds: `release-no-testing` (M0.5)
 
 For each of `hardshellite`, `hardshell`, and `hardshelldb`, `cargo xtask release-no-testing` runs
-`cargo tree --locked --edges normal,build,features --target all --package <name>` and fails if
-`hardshell-os`'s `testing` feature appears, because the fakes behind it (`MemVfs` and `FaultVfs`)
-must never ship. It also fails on any `cfg!(test)` in the workspace's source, found with the same
-lexer, because `.claude/rules/testing.md` forbids code that behaves differently under test.
+`cargo tree --locked --edges normal,build,features --target all --prefix none --package <name>`
+and fails if `hardshell-os`'s `testing` feature appears, because the fakes behind it (`MemVfs` and
+`FaultVfs`) must never ship. It also fails on any `cfg!` whose input names `test`, such as
+`cfg!(test)` or `cfg!(not(test))`, found in the workspace's source with the same lexer, because
+`.claude/rules/testing.md` forbids code that behaves differently under test. The `#[cfg(test)]`
+attribute on a test module is fine: it leaves test code out of other builds instead of changing
+what code does.
 
 ## Fuzzing: `fuzz-smoke` (M0.6)
 
@@ -238,7 +263,8 @@ and the budgets; `subsystems/bench.md` specifies it.
 1. Each check exits with status 0 only when it finds no problem, and otherwise prints one line per
    problem, with the file and line where there is one.
 2. `ci` runs every step after a failure, and exits non-zero exactly when a step failed.
-3. Every `cargo` command `xtask` runs includes `--locked`.
+3. Every `cargo` command `xtask` runs includes `--locked`, except `cargo fmt`, which reads no lock
+   file.
 4. `deps` fails on any package outside the workspace that the allowlist doesn't match, for any
    target.
 5. `layers` fails on every dependency the matrix doesn't allow, and on any package that is on one
@@ -248,18 +274,28 @@ and the budgets; `subsystems/bench.md` specifies it.
 7. `fuzz-smoke` with the same seed and corpus tries the same inputs in the same order.
 8. Every input that made a target panic or hang is saved, and replaying it reproduces the failure.
 9. A failing `crash` iteration replays exactly from its seed and number.
-10. `xtask` has no dependencies outside the workspace.
+10. `xtask` depends on no package from outside the workspace except `nadir-core`, which it reaches
+    through `hardshell-core` (ADR-0004).
 
 ## Tests
 
-- **Checks (M0.5).** Each check has tests that build a small fixture in a temporary directory: a
-  matrix with a forbidden edge, a dependency on a binary, a lock file with an extra package or a
-  Git source, a file with `unsafe` in code and another with it only in a comment or a raw string,
-  a missing or altered header, and a `cfg!(test)`. Each test asserts the exact problem lines
-  (invariants 1, 4, 5, and 6). A test runs `ci` on a fixture with one failing step and checks that
-  every step ran and the exit status (invariant 2).
-- **Lexer (M0.5).** Unit tests cover nested block comments, `r#"…"#` raw strings, byte strings,
-  character literals, and lifetimes such as `'unsafe_name`.
+- **Checks (M0.5).** Each check has tests that build a small workspace in a temporary directory,
+  with a `Cargo.lock` made offline, and assert the exact problem lines (invariants 1, 4, 5, and 6):
+  a matrix with a forbidden edge and a dependency on a binary; a lock file with crates.io packages,
+  one allowed, one not listed, and one of the wrong version, served from a vendored folder so the
+  test needs no network; a path package outside the workspace; a file with `unsafe` in code beside
+  one with it only in a comment and a raw string, a file the lexer can't read, a library root
+  without its doc-test attribute, and a manifest without `[lints]`; missing and altered headers; and
+  a release build with the `testing` feature beside a `cfg!(test)`. The Git case and the other
+  registry and version cases of `deps` run on `cargo metadata` output written in the test. Each
+  check also runs on the real workspace, which must pass.
+- **Gate (M0.5).** Unit tests run the gate with stand-in steps, one of them failing, and check that
+  every step ran and that the gate failed (invariant 2). Tests in `xtask/tests/cli.rs` run the
+  built binary and check its exit statuses 0 and 2.
+- **Lexer and JSON reader (M0.5).** Unit tests cover nested block comments, `r#"…"#` raw strings,
+  byte and C strings, character literals, lifetimes such as `'unsafe_name`, and raw identifiers;
+  and, for JSON, every kind of value, escapes with surrogate pairs, each error with its byte offset,
+  and nesting at and past the limit. Property tests check that neither panics on random text.
 - **Fuzzer (M0.6).** A test runs the same seed twice and compares the logs of inputs tried
   (invariant 7). A test-only target that panics on one 4-byte prefix must be found from a seed
   within a fixed number of inputs, and its saved file must reproduce the panic (invariant 8).
@@ -273,4 +309,4 @@ and the budgets; `subsystems/bench.md` specifies it.
   accepted.
 - **Differential tests (M9.6).** The comparison logic is tested on recorded `psql` output, so the
   tests don't need a PostgreSQL server.
-- **Dependencies (M0.5).** `cargo xtask deps` itself checks invariant 10 in every CI run.
+- **Dependencies (M0.5).** `cargo xtask deps` checks invariant 10 in every run of the gate.

@@ -3,8 +3,9 @@
 **Status: M0 in progress.** The Cargo workspace and its 15 packages exist (M0.1), and
 `hardshell-core` holds the SQLSTATE codes and the error trait (M0.2), the CRC-32C checksum and
 varints (M0.3), and the silent logging hook with the wrappers over `nadir-core` 0.4 for random
-numbers, property tests, and argument parsing (M0.4), but no engine code exists yet. The plan is
-in `docs/`, and the next task is M0.5 in `docs/roadmap.md`.
+numbers, property tests, and argument parsing (M0.4). `xtask` runs the project's checks and the
+full gate, `cargo --locked xtask ci` (M0.5), but no engine code exists yet. The plan is in
+`docs/`, and the next task is M0.6 in `docs/roadmap.md`.
 
 hardshellDB is a SQL database engine in Rust, with SQL modeled on PostgreSQL's, reached three
 ways: the embedded `hardshellite` crate, the `hardshell` shell, and the `hardshelldb` server

@@ -19,6 +19,8 @@
 //! so these tests are what notices if a new version of `nadir-core` changes it. They read the
 //! lines back from the logger's in-memory buffer.
 
+#![forbid(unsafe_code)]
+
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use hardshell_core::log::{self, Level};

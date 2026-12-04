@@ -183,12 +183,28 @@ locally and in CI on all six targets, before any engine code exists.
     `cargo tree -p hardshell-core --prefix none` (expect only `hardshell-core` and
     `nadir-core v0.4.x`); `cargo owner --list nadir-core` (expect only `jabbott-iii`)
 
-- [ ] **M0.5 — xtask: project checks and the full gate**
+- [x] **M0.5 — xtask: project checks and the full gate**
   - Note (from M0.1): until this task builds them, `xtask` is an empty binary, so
     `cargo --locked xtask ci` exits with status 0 without checking anything. Don't count that
     exit status as a pass.
   - Note (from M0.11): the 14 published packages each carry a copy of the root `LICENSE`
     (ADR-0022), and nothing checks yet that the copies match it.
+  - Note (2026-12-04): built as `docs/subsystems/xtask.md` describes. `cargo --locked xtask ci`
+    runs nine steps, all `ok` on Linux, so the note from M0.1 no longer applies.
+    `cargo test -p xtask --locked` runs 123 unit tests and 5 tests of the built binary.
+  - Note (2026-12-04): `xtask` uses `hardshell_core::args` and the error trait, so its build
+    includes `nadir-core` 0.4 through `hardshell-core`. The matrix allows the dependency, and
+    invariant 10 in the spec now says so.
+  - Note (2026-12-04): the allowlist is `xtask/deps-allowlist.txt`, one line per package, with
+    Cargo's caret ranges. It holds one line, for `nadir-core` 0.4 from crates.io.
+  - Note (2026-12-04): `unsafe-audit` takes the crate roots from the targets that
+    `cargo metadata` lists. It found that the three integration tests in `crates/core/tests/`
+    lacked `#![forbid(unsafe_code)]`, and this task added it.
+  - Note (2026-12-04): the `deps` test for crates.io packages serves them from a vendored folder
+    (a Cargo directory source), so it needs no network.
+  - Note (2026-12-04): nothing compares the `LICENSE` copies with the root file yet (the note
+    from M0.11). That check isn't in this task's `Do` or `Accept`, so it is left for the user to
+    schedule.
   - Depends: M0.1
   - Do:
     - Build the checks in `docs/subsystems/xtask.md`: `deps`, `layers`, `unsafe-audit`,
@@ -253,6 +269,10 @@ locally and in CI on all six targets, before any engine code exists.
     (expect `headers` to cover `ci.yml`)
 
 - [ ] **M0.9 — xtask: documentation check**
+  - Note (from M0.5): add the `docs` step to `steps` in `xtask/src/gate.rs`, after
+    `release-no-testing`. `xtask/src/json.rs` reads JSON without comments, so strip the comments
+    from `features.jsonc` first. `problem::report` prints the problem lines and the summary line
+    that every check uses, and `xtask/src/fixture.rs` holds the temporary-folder helpers.
   - Depends: M0.5
   - Do:
     - Build `docs` in `docs/subsystems/xtask.md`: the checks of step 6 of the

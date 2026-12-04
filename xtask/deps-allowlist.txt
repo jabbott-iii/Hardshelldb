@@ -1,0 +1,15 @@
+# The packages from outside the workspace that the build may use, which
+# `cargo xtask deps` checks (`docs/subsystems/xtask.md`). One per line:
+#
+#     <name> <version requirement> <source>
+#
+# The requirement is Cargo's default (caret) form, so `0.4` allows 0.4.0 up to,
+# but not including, 0.5.0. Only a registry source can be allowed; a Git or path
+# package from outside the workspace always fails.
+#
+# Adding a line changes the dependency policy: it needs the user's approval under
+# `.claude/rules/dependencies.md`, and a row in the register in
+# `docs/02-dependency-policy.md`.
+
+# `nadir-core`, from the `jabbott-iii` account on crates.io (ADR-0004).
+nadir-core 0.4 registry+https://github.com/rust-lang/crates.io-index

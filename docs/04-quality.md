@@ -58,11 +58,11 @@ updating `Cargo.lock`.
 | `clippy` | Clippy on every target, with warnings as errors | M0.5 |
 | `test` | Every test in the workspace | M0.5 |
 | `doc` | The API docs build with warnings as errors, so a broken intra-doc link fails | M0.5 |
-| `deps` | `Cargo.lock` names only workspace crates and `nadir-core` 0.4 | M0.5 |
+| `deps` | Every package from outside the workspace is on `xtask/deps-allowlist.txt`, which holds only `nadir-core` 0.4 | M0.5 |
 | `layers` | Each crate's dependencies match its row of the dependency matrix in `docs/01-architecture.md` | M0.5 |
 | `unsafe-audit` | Every crate root forbids `unsafe_code`, and no source file contains `unsafe` | M0.5 |
 | `headers` | Every source file, manifest, and workflow starts with the Apache-2.0 header (ADR-0020) | M0.5 |
-| `release-no-testing` | No release build turns on `hardshell-os`'s `testing` feature | M0.5 |
+| `release-no-testing` | No release build turns on `hardshell-os`'s `testing` feature, and no `cfg!` names `test` | M0.5 |
 | `docs` | The roadmap, the decision log, and the feature list agree, and every cited task and record exists | M0.9 |
 
 Coverage (`cargo xtask coverage`, M0.10) reports line and branch coverage. The floor in

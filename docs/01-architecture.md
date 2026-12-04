@@ -32,8 +32,9 @@ This is the design. `docs/roadmap.md` names the task that builds each part.
 ## Crates and layers
 
 M0.1 creates the workspace's 15 packages. A crate in one layer may use crates in lower layers
-only, and only those its row lists. From M0.5, `cargo xtask layers` checks each `Cargo.toml`
-against this table, so keep its shape: one row per package, with the names in backticks.
+only, and only those its row lists. `cargo xtask layers` (M0.5) checks each package's
+dependencies, as `cargo metadata` reports them, against this table, so keep its shape: one row per
+package, with the names in backticks.
 
 ### Dependency matrix
 

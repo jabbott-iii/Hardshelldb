@@ -12,13 +12,199 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `xtask` will be hardshellDB's own build tool, run as `cargo xtask <command>` through the alias
-//! in `.cargo/config.toml`. It will hold the full gate that a change must pass, the checks of the
-//! project's own rules, the fuzzer, the crash and concurrency campaigns, and coverage.
+//! `xtask` is hardshellDB's own build tool, run as `cargo xtask <command>` through the alias in
+//! `.cargo/config.toml`. It holds the checks of the project's own rules and the full gate that a
+//! change must pass; later tasks add the fuzzer, the benchmarks' runner, coverage, and the crash
+//! and concurrency campaigns.
 //!
-//! Until M0.5 builds its first checks, the binary does nothing. The design is in
-//! `docs/subsystems/xtask.md` in the hardshellDB repository.
+//! It is a tool, not part of the engine: it may use any package in the workspace, and nothing
+//! may depend on it. It uses `hardshell-core` for argument parsing and its error trait, and
+//! nothing from outside the workspace, so the tools that check the build are as first party as
+//! the build (ADR-0004). The design is in `docs/subsystems/xtask.md` in the hardshellDB
+//! repository.
+//!
+//! # The parts
+//!
+//! - The commands, each in its own module:
+//!   - [`gate`]: `ci`, the full gate.
+//!   - [`deps`]: packages from outside the workspace match `xtask/deps-allowlist.txt`.
+//!   - [`layers`]: dependencies match the matrix in `docs/01-architecture.md`.
+//!   - [`unsafe_audit`]: no `unsafe` code, and every crate root forbids it.
+//!   - [`headers`]: the Apache-2.0 header starts every source file, manifest, and workflow.
+//!   - [`release_no_testing`]: no release build turns on the test fakes, and no code branches
+//!     on `cfg!(test)`.
+//! - What the commands read:
+//!   - [`metadata`], over [`json`] and [`cargo`]: the packages and dependencies that
+//!     `cargo metadata` reports.
+//!   - [`lexer`]: Rust source split into tokens, so comments and strings don't count as code.
+//!   - [`workspace`]: the workspace's files.
+//! - What the commands report: a [`problem::Problem`] for each thing a check finds wrong, and
+//!   an [`error::Error`] when a command can't run.
+//!
+//! # Example
+//!
+//! ```bash
+//! cargo --locked xtask ci
+//! cargo xtask layers
+//! ```
+//!
+//! Each command prints one line per problem, with the file and line where there is one, and
+//! exits with status 0 when it finds none, 1 when it finds some, and 2 when the command line is
+//! wrong.
 
 #![forbid(unsafe_code)]
 
-fn main() {}
+mod cargo;
+mod deps;
+mod error;
+#[cfg(test)]
+mod fixture;
+mod gate;
+mod headers;
+mod json;
+mod layers;
+mod lexer;
+mod metadata;
+mod problem;
+mod release_no_testing;
+mod unsafe_audit;
+mod workspace;
+
+use std::io::{self, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+use hardshell_core::args::Args;
+
+use crate::error::Error;
+use crate::problem::report;
+
+const USAGE: &str = "\
+usage: cargo xtask <command>
+
+commands:
+  ci                  the full gate: fmt, clippy, test, doc, and every check below,
+                      then a table of results
+  deps                packages from outside the workspace match xtask/deps-allowlist.txt
+  layers              dependencies match the matrix in docs/01-architecture.md
+  unsafe-audit        no `unsafe` code, and every crate root forbids it
+  headers             every source file, manifest, and workflow starts with the license header
+  release-no-testing  no release build turns on hardshell-os's `testing` feature, and no
+                      code branches on cfg!(test)
+  help                print this message
+
+Run the full gate as `cargo --locked xtask ci`.
+";
+
+fn main() -> ExitCode {
+    let root = workspace::root();
+    let mut stdout = io::stdout().lock();
+    match run(Args::from_env(), &root, &mut stdout) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            let usage = if error.is_usage() { USAGE } else { "" };
+            // There is nowhere left to report a failure to write to standard error.
+            let _ = writeln!(io::stderr(), "error: {}\n\n{usage}", error::chain(&error));
+            ExitCode::from(if error.is_usage() { 2 } else { 1 })
+        }
+    }
+}
+
+/// Runs the command that `args` names on the workspace at `root`, writing its report to `out`.
+/// Returns whether the command found nothing wrong.
+///
+/// # Errors
+///
+/// An [`Error`] when the command line is wrong or writing the report fails.
+fn run(mut args: Args, root: &Path, out: &mut dyn Write) -> Result<bool, Error> {
+    let command = args.subcommand();
+    let help = args.flag("--help") || args.flag("-h");
+    if let Some(argument) = args.finish()?.into_iter().next() {
+        return Err(Error::ExtraArgument { argument });
+    }
+    if help {
+        out.write_all(USAGE.as_bytes())?;
+        return Ok(true);
+    }
+    let Some(command) = command else {
+        return Err(Error::MissingCommand);
+    };
+    let passed = match command.as_str() {
+        "ci" => gate::run_steps(gate::steps(root), out)?,
+        "deps" => report("deps", &deps::run(root), out)?,
+        "layers" => report("layers", &layers::run(root), out)?,
+        "unsafe-audit" => report("unsafe-audit", &unsafe_audit::run(root), out)?,
+        "headers" => report("headers", &headers::run(root), out)?,
+        "release-no-testing" => report("release-no-testing", &release_no_testing::run(root), out)?,
+        "help" => {
+            out.write_all(USAGE.as_bytes())?;
+            true
+        }
+        _ => return Err(Error::UnknownCommand { name: command }),
+    };
+    Ok(passed)
+}
+
+#[cfg(test)]
+mod tests {
+    use hardshell_core::args::{Args, ArgsError};
+
+    use super::{USAGE, run};
+    use crate::error::Error;
+    use crate::workspace;
+
+    fn run_with(args: &[&str]) -> (Result<bool, Error>, String) {
+        let mut out = Vec::new();
+        let result = run(
+            Args::new(args.iter().copied()),
+            &workspace::root(),
+            &mut out,
+        );
+        (result, String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn help_prints_the_usage() {
+        for args in [&["help"][..], &["--help"], &["-h"], &["deps", "--help"]] {
+            let (result, out) = run_with(args);
+            assert!(result.unwrap(), "{args:?}");
+            assert_eq!(out, USAGE, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn runs_a_check_and_reports_it() {
+        let (result, out) = run_with(&["headers"]);
+        assert!(result.unwrap());
+        assert_eq!(out, "headers: ok\n");
+    }
+
+    #[test]
+    fn rejects_a_missing_command() {
+        let (result, out) = run_with(&[]);
+        assert!(matches!(result, Err(Error::MissingCommand)));
+        assert_eq!(out, "");
+    }
+
+    #[test]
+    fn rejects_an_unknown_command() {
+        let (result, _) = run_with(&["frobnicate"]);
+        assert!(matches!(result, Err(Error::UnknownCommand { name }) if name == "frobnicate"));
+    }
+
+    #[test]
+    fn rejects_an_extra_argument() {
+        let (result, _) = run_with(&["deps", "extra"]);
+        assert!(matches!(result, Err(Error::ExtraArgument { argument }) if argument == "extra"));
+    }
+
+    #[test]
+    fn rejects_an_unknown_option() {
+        let (result, _) = run_with(&["deps", "--frobnicate"]);
+        assert!(matches!(
+            result,
+            Err(Error::Args(ArgsError::Unexpected { argument })) if argument == "--frobnicate"
+        ));
+    }
+}

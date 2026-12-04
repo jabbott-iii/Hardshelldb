@@ -70,3 +70,6 @@ checksum = "a627f0e13027c13e1a6dc40c5d172f5ea1ebc4c6c0a733ad976f83bd8f1ad306"
 [[package]]
 name = "xtask"
 version = "0.1.0"
+dependencies = [
+ "hardshell-core",
+]

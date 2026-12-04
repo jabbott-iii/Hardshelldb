@@ -31,9 +31,13 @@ so they can fill them in.
 - **Toolchain:** edition 2024; Rust 1.100.1 pinned in `rust-toolchain.toml`, with rustfmt and
   Clippy; and the minimum supported Rust version (MSRV) 1.100, as `rust-version = "1.100"` in
   `[workspace.package]` (the user's choice on 2026-12-02, noted on M0.1 in `docs/roadmap.md`)
-- **Check commands:** [FILL IN: the commands that must pass before you report done, for example
+- **Check commands:** `cargo --locked xtask ci`, the full gate (M0.5), which runs
   `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
-  and `cargo test --workspace --locked`]
+  `cargo test --workspace --locked`, and
+  `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked`, then the project's own
+  checks (`deps`, `layers`, `unsafe-audit`, `headers`, and `release-no-testing`), and prints a
+  table with each step's result. Each step can also run alone, such as `cargo xtask layers`
+  ("The full gate" in `docs/subsystems/xtask.md`)
 - **Lint configuration:** `[workspace.lints]` in the root `Cargo.toml`, which every member
   inherits with `[lints] workspace = true`, and `clippy.toml`, which allows `unwrap` in tests only
 - **Dependency policy:** `dependencies.md` in this folder. No third-party crate is approved, and
@@ -67,9 +71,10 @@ so they can fill them in.
 - **Test layout:** unit tests beside the code; integration tests in each crate's `tests/`; SQL
   behavior in `tests/slt/<area>/<feature>.slt`, matched by SQLSTATE codes, never message text;
   and fuzz seeds in `fuzz/corpus/<target>/` ("Tests" in `CONTRIBUTING.md`). Only
-  `hardshell-core` has tests so far: unit tests, and integration tests in `crates/core/tests/`
-  (M0.4). Property tests use `hardshell_core::testing`, and a failure replays from the seed in
-  `NADIR_SEED`
+  `hardshell-core` and `xtask` have tests so far: unit tests, and integration tests in
+  `crates/core/tests/` (M0.4) and `xtask/tests/` (M0.5). `xtask` is a binary, so its unit tests
+  sit in each module, and its check tests build small workspaces in temporary folders. Property
+  tests use `hardshell_core::testing`, and a failure replays from the seed in `NADIR_SEED`
 
 ## Decisions that are the user's
 

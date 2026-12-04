@@ -20,6 +20,8 @@
 //! and reads the failure report the child prints to stderr. It has its own `main`
 //! (`harness = false` in `Cargo.toml`) so the child's output holds only the report.
 
+#![forbid(unsafe_code)]
+
 use std::process::Command;
 
 use hardshell_core::testing::{SEED_VAR, check};
