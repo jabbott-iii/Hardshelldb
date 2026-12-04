@@ -30,7 +30,8 @@ anything" says. A third-party row would also name its approval and its wrapping 
 | Seeded random numbers for tests and sampling | Allowed publisher: `nadir-core` 0.4 `Pcg32` | `hardshell_core::rng` | ADR-0004, M0.4 |
 | Property-test harness | Allowed publisher: `nadir-core` 0.4 `testing` | `hardshell_core::testing` | ADR-0004, M0.4 |
 | Command-line argument parsing | Allowed publisher: `nadir-core` 0.4 `cli::Args` | `hardshell_core::args` | ADR-0004, M0.4 |
-| UTC timestamps for log lines | Allowed publisher: `nadir-core` 0.4 `civil::DateTime` | `hardshell_core::log` | ADR-0004, M0.4 |
+| UTC timestamps for log lines | Allowed publisher: `nadir-core` 0.4's logger, which stamps each line itself | `hardshell_core::log::forward_to_nadir` | ADR-0004, M0.4 |
+| UTC timestamps in file names | Allowed publisher: `nadir-core` 0.4 `civil::DateTime`, wrapped when its first user needs it | `hardshell_core::time` | ADR-0004, M12.5 |
 | Logging in library crates | Built here: a silent hook with an application callback | `hardshell_core::log` | ADR-0004, M0.4 |
 | Logging in the shell and server | Allowed publisher: `nadir-core` 0.4's logger, installed as the hook's callback | `hardshell`, `hardshelldb` | ADR-0004, M8.2, M11.4 |
 | Errors and SQLSTATE codes | Built here | `hardshell-core` | M0.2 |

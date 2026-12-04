@@ -225,8 +225,15 @@ mod tests {
     use std::error::Error;
 
     use super::{MAX_LEN, VarintError, decode_i64, decode_u64, encode_i64, encode_u64};
-    use crate::test_rng::TestRng;
+    use crate::rng::Pcg32;
+    use crate::testing::check;
     use crate::{SqlError, SqlState};
+
+    /// A random value of a random width. Shifting by a random amount spreads the values over
+    /// every width; most uniform 64-bit values would take all 10 bytes.
+    fn random_width_value(rng: &mut Pcg32) -> u64 {
+        rng.next_u64() >> rng.below(64)
+    }
 
     fn encoded_u64(value: u64) -> Vec<u8> {
         let mut out = Vec::new();
@@ -345,19 +352,21 @@ mod tests {
             }
         }
 
-        let mut rng = TestRng::new(0x7A7A_0001);
-        for _ in 0..10_000 {
-            // Shifting by a random amount spreads the values over every width; most uniform
-            // 64-bit values would take all 10 bytes.
-            let value = rng.next_u64() >> rng.below(64);
-            let bytes = encoded_u64(value);
-            assert_eq!(bytes.len(), width(value), "value {value}");
-            assert_eq!(
-                decode_u64(&bytes),
-                Ok((value, bytes.len())),
-                "value {value}"
-            );
-        }
+        check(
+            "u64 varints round-trip",
+            10_000,
+            random_width_value,
+            |&value| {
+                let bytes = encoded_u64(value);
+                assert_eq!(bytes.len(), width(value), "value {value}");
+                assert_eq!(
+                    decode_u64(&bytes),
+                    Ok((value, bytes.len())),
+                    "value {value}"
+                );
+                Ok(())
+            },
+        );
     }
 
     #[test]
@@ -371,22 +380,28 @@ mod tests {
             );
         }
 
-        let mut rng = TestRng::new(0x7A7A_0002);
-        for _ in 0..10_000 {
-            let magnitude = (rng.next_u64() >> rng.below(64)).cast_signed();
-            let value = if rng.below(2) == 0 {
-                magnitude
-            } else {
-                !magnitude
-            };
-            let bytes = encoded_i64(value);
-            assert!((1..=MAX_LEN).contains(&bytes.len()), "value {value}");
-            assert_eq!(
-                decode_i64(&bytes),
-                Ok((value, bytes.len())),
-                "value {value}"
-            );
-        }
+        check(
+            "i64 varints round-trip",
+            10_000,
+            |rng| {
+                let magnitude = random_width_value(rng).cast_signed();
+                if rng.below(2) == 0 {
+                    magnitude
+                } else {
+                    !magnitude
+                }
+            },
+            |&value| {
+                let bytes = encoded_i64(value);
+                assert!((1..=MAX_LEN).contains(&bytes.len()), "value {value}");
+                assert_eq!(
+                    decode_i64(&bytes),
+                    Ok((value, bytes.len())),
+                    "value {value}"
+                );
+                Ok(())
+            },
+        );
     }
 
     #[test]
@@ -482,22 +497,30 @@ mod tests {
 
     #[test]
     fn matches_the_model_on_random_inputs() {
-        let mut rng = TestRng::new(0x7A7A_0003);
-        let mut input = Vec::new();
-        for _ in 0..100_000 {
-            input.clear();
-            for _ in 0..rng.below(MAX_LEN + 3) {
-                // Three bytes in four say another follows, so long and overflowing encodings
-                // are common; uniform bytes would end most inputs after one or two.
-                let [byte, ..] = rng.next_u64().to_le_bytes();
-                input.push(if rng.below(4) == 0 {
-                    byte & 0x7F
-                } else {
-                    byte | 0x80
-                });
-            }
-            check_against_model(&input);
-        }
+        check(
+            "the decoder matches the model",
+            100_000,
+            |rng| {
+                let len = rng.below(u64::try_from(MAX_LEN + 3).unwrap());
+                let mut input = Vec::new();
+                for _ in 0..len {
+                    // Three bytes in four say another follows, so long and overflowing
+                    // encodings are common; uniform bytes would end most inputs after one or
+                    // two.
+                    let [byte, ..] = rng.next_u32().to_le_bytes();
+                    input.push(if rng.below(4) == 0 {
+                        byte & 0x7F
+                    } else {
+                        byte | 0x80
+                    });
+                }
+                input
+            },
+            |input| {
+                check_against_model(input);
+                Ok(())
+            },
+        );
     }
 
     #[test]

@@ -24,5 +24,18 @@ readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
 
+[dependencies]
+nadir-core.workspace = true
+
+# These tests run themselves again as a child process and check what it prints,
+# so they need their own `main` instead of the test harness, which prints too.
+[[test]]
+name = "log_silent"
+harness = false
+
+[[test]]
+name = "testing_replay"
+harness = false
+
 [lints]
 workspace = true

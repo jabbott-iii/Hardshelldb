@@ -30,8 +30,12 @@ author (ADR-0004 in [`docs/decisions.md`](docs/decisions.md)).
 with a pinned Rust toolchain. `hardshell-core` defines the SQLSTATE codes
 (PostgreSQL's five-character error codes) that every error will report,
 and the CRC-32C checksum and variable-length integers that the file
-formats will use. No engine code exists yet: nothing can store or query
-data. The plan is in [`docs/`](docs/), and the next task is M0.4 in the
+formats will use. It also holds the logging hook that the library crates
+will report through, silent until an application installs a sink, and
+seeded random numbers, property tests, and argument parsing built on
+`nadir-core`, the one crate from outside the workspace. No engine code
+exists yet: nothing can store or query data. The plan is in
+[`docs/`](docs/), and the next task is M0.5 in the
 [roadmap](docs/roadmap.md).
 
 The project restarted on December 2, 2026: commit `5140b23` removed the

@@ -12,16 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `hardshell-core` holds the small pieces that every other hardshellDB crate needs. Today that
-//! is the SQLSTATE codes (PostgreSQL's five-character error codes) and the trait every error in
-//! the workspace implements to report one, the CRC-32C checksum that guards pages on disk, and
-//! the variable-length integers that pages use for lengths and counts.
+//! `hardshell-core` holds the small pieces that every other hardshellDB crate needs: the SQLSTATE
+//! codes (PostgreSQL's five-character error codes) and the trait every error in the workspace
+//! implements to report one, the CRC-32C checksum that guards pages on disk, the
+//! variable-length integers that pages use for lengths and counts, the logging hook that library
+//! crates report through, and seeded random numbers, property tests, and argument parsing.
 //!
-//! It is layer 0 of the workspace, so it depends on nothing but `std`, and every other crate may
-//! depend on it. Applications don't use it directly; they reach its types through `hardshellite`,
-//! the embedded library. The design is in `docs/subsystems/core.md` in the hardshellDB
-//! repository, which also plans what comes next: the logging hook and the wrappers over
-//! `nadir-core` in M0.4.
+//! It is layer 0 of the workspace: it depends on nothing but `std` and `nadir-core`, and every
+//! other crate may depend on it. `nadir-core` appears only here, behind the modules [`rng`],
+//! [`testing`], [`args`], and [`log`], so the rest of the workspace never names one of its
+//! types. Applications don't use this crate directly; they reach its types through
+//! `hardshellite`, the embedded library. The design is in `docs/subsystems/core.md` in the
+//! hardshellDB repository.
 //!
 //! # The parts
 //!
@@ -35,6 +37,14 @@
 //!   - [`crc32c()`] and [`Crc32c`]: the CRC-32C of a slice, or of data that arrives in pieces.
 //!   - [`varint`]: variable-length integers, with a strict decoder that rejects every byte string
 //!     that isn't the one encoding of a value, without panicking.
+//! - Diagnostics:
+//!   - [`log`]: the macros that library crates log through, silent until the application
+//!     installs a [`log::Sink`].
+//! - For tests and tools:
+//!   - [`rng::Pcg32`]: random numbers that a seed replays exactly on every OS. Never for secrets.
+//!   - [`testing::check`]: property tests that report the seed of a failure, so it can be
+//!     replayed.
+//!   - [`args::Args`]: command-line parsing for the shell, the server, and `xtask`.
 //!
 //! # Example
 //!
@@ -67,10 +77,12 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+pub mod args;
 mod crc32c;
+pub mod log;
+pub mod rng;
 mod sqlstate;
-#[cfg(test)]
-mod test_rng;
+pub mod testing;
 pub mod varint;
 
 pub use crc32c::{Crc32c, crc32c};

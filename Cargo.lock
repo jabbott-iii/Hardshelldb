@@ -21,6 +21,9 @@ version = "0.1.0"
 [[package]]
 name = "hardshell-core"
 version = "0.1.0"
+dependencies = [
+ "nadir-core",
+]
 
 [[package]]
 name = "hardshell-exec"
@@ -57,6 +60,12 @@ version = "0.1.0"
 [[package]]
 name = "hardshellite"
 version = "0.1.0"
+
+[[package]]
+name = "nadir-core"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a627f0e13027c13e1a6dc40c5d172f5ea1ebc4c6c0a733ad976f83bd8f1ad306"
 
 [[package]]
 name = "xtask"

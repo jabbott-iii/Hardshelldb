@@ -37,7 +37,8 @@ so they can fill them in.
 - **Lint configuration:** `[workspace.lints]` in the root `Cargo.toml`, which every member
   inherits with `[lints] workspace = true`, and `clippy.toml`, which allows `unwrap` in tests only
 - **Dependency policy:** `dependencies.md` in this folder. No third-party crate is approved, and
-  `nadir-core` 0.4 is the one first-party crate planned (ADR-0004)
+  `nadir-core` 0.4, added in M0.4, is the one first-party crate; only `hardshell-core` depends
+  on it (ADR-0004)
 - **Unsafe policy:** forbidden everywhere, with `#![forbid(unsafe_code)]` in every crate and no
   planned exception (ADR-0005). An exception needs the user's approval, a benchmark that shows
   what it gains, and a new accepted architecture decision record (ADR) first
@@ -65,8 +66,10 @@ so they can fill them in.
   `hardshell-` prefix (`api.md` for `hardshellite`, `server.md` for `hardshelldb`)
 - **Test layout:** unit tests beside the code; integration tests in each crate's `tests/`; SQL
   behavior in `tests/slt/<area>/<feature>.slt`, matched by SQLSTATE codes, never message text;
-  and fuzz seeds in `fuzz/corpus/<target>/` ("Tests" in `CONTRIBUTING.md`). Only unit tests
-  exist so far, in `hardshell-core` (M0.2)
+  and fuzz seeds in `fuzz/corpus/<target>/` ("Tests" in `CONTRIBUTING.md`). Only
+  `hardshell-core` has tests so far: unit tests, and integration tests in `crates/core/tests/`
+  (M0.4). Property tests use `hardshell_core::testing`, and a failure replays from the seed in
+  `NADIR_SEED`
 
 ## Decisions that are the user's
 

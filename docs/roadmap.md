@@ -146,11 +146,28 @@ locally and in CI on all six targets, before any engine code exists.
   - Verify: `cargo test -p hardshell-core --locked crc32c`; `cargo test -p hardshell-core --locked
     varint` (expect both to pass)
 
-- [ ] **M0.4 — core: logging, RNG, and property tests over `nadir-core`**
+- [x] **M0.4 — core: logging, RNG, and property tests over `nadir-core`**
   - Note (from M0.3): the CRC-32C and varint property tests draw their inputs from
     `crates/core/src/test_rng.rs`, a SplitMix64 generator with a fixed seed in each test,
     compiled only into test builds. Move those tests onto `testing`, so a failure prints its
     seed, then delete `test_rng.rs` and its paragraph under "Tests" in `docs/subsystems/core.md`.
+  - Note (2026-12-04): `nadir-core` 0.4.0 passed the owner and source checks that day:
+    `cargo owner --list nadir-core` printed only `jabbott-iii`, and the commit its package
+    records (`af17ec2`, path `crates/core`) is "chore: bump to 0.4.0" in
+    `github.com/jabbott-iii/Nadir`. Its source holds no `unsafe` code and it has no
+    dependencies, so the full tree gained only `nadir-core v0.4.0`, on every target.
+  - Note (2026-12-04): the user chose two things that day. The seed variable is `NADIR_SEED`,
+    which `nadir-core`'s harness reads, instead of the spec's `HARDSHELL_TEST_SEED`, which would
+    have needed a harness of hardshellDB's own. And the `time` wrapper waits for its first user,
+    because nothing needs it yet; the Do line didn't name it, though the spec planned it here.
+  - Note: `forward_to_nadir` calls `nadir_core::log::__log`, the one entry point that takes a
+    record's target; it is public but hidden from `nadir-core`'s docs, so `tests/log_forward.rs`
+    checks it on every run. `set_sink(sink, level)` and `remove_sink()` replace the spec's
+    `set_sink(Option<…>, level)`. `ArgsError` reports `22023` (`invalid_parameter_value`).
+  - Note: planting 13 bugs one at a time (a hook enabled at startup, a macro that skips the level
+    check, a lost target, a wrong level mapping, `below` without rejection, swapped `next_u64`
+    halves, big-endian `fill`, a harness wrapper that ignores the case's generator, and others)
+    failed the tests each time.
   - Depends: M0.1
   - Do:
     - Rerun the owner and source checks in `.claude/rules/dependencies.md` for `nadir-core`, then
@@ -895,6 +912,10 @@ exports CSV, dumps and restores databases, and checks files.
     --target csv` (expect both to pass, with 0 fuzz failures)
 
 - [ ] **M8.2 — cli: REPL and scripts**
+  - Note (from M0.4): `hardshell_core::log::forward_to_nadir(level)` installs the sink, and
+    `hardshell_core::args::Args` parses the arguments. Nothing yet turns `--log-level`'s text
+    into a `log::Level`, and `nadir-core`'s logger writes to stderr unless a wrapper turns that
+    off; add what the shell needs to `hardshell_core::log` (`docs/subsystems/core.md`).
   - Depends: M6.6, M0.4
   - Do:
     - Build the read-eval-print loop (REPL), script input, arguments, and logging in
@@ -1165,6 +1186,9 @@ accurate.
     --target config` (expect both to pass, with 0 fuzz failures)
 
 - [ ] **M11.4 — server: listener, connections, and startup**
+  - Note (from M0.4): the server logs through `hardshell_core::log::forward_to_nadir(level)`.
+    Opening `nadir-core`'s rotating log file needs a wrapper in `hardshell_core::log`, which
+    doesn't exist yet, because only `hardshell-core` may name `nadir-core` (ADR-0004).
   - Depends: M11.2, M11.3
   - Do:
     - Build the listener, the connection threads, startup, and `max_connections` in
@@ -1296,6 +1320,9 @@ operator guide.
   - Verify: `cargo test -p hardshelldb --locked activity` (expect every test to pass)
 
 - [ ] **M12.5 — server: online backup and restore**
+  - Note (from M0.4): if a backup's file name carries a UTC timestamp, build the `time` wrapper
+    over `nadir_core::civil::DateTime` in "Wrappers over `nadir-core`" in
+    `docs/subsystems/core.md` here; the user chose on 2026-12-04 to build it with its first user.
   - Depends: M11.3, M2.4
   - Decide first: the form of the backup request, which is new SQL surface
     (`docs/subsystems/server.md`).

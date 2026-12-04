@@ -156,7 +156,21 @@ impl Default for Crc32c {
 #[cfg(test)]
 mod tests {
     use super::{Crc32c, crc32c};
-    use crate::test_rng::TestRng;
+    use crate::rng::Pcg32;
+    use crate::testing::check;
+
+    /// Returns a number from 0 up to but not including `bound`.
+    fn below(rng: &mut Pcg32, bound: usize) -> usize {
+        usize::try_from(rng.below(u64::try_from(bound).unwrap())).unwrap()
+    }
+
+    /// Random bytes of a random length from 0 to 300, which covers every remainder after the
+    /// eight-byte blocks.
+    fn random_bytes(rng: &mut Pcg32) -> Vec<u8> {
+        let mut bytes = vec![0; below(rng, 301)];
+        rng.fill(&mut bytes);
+        bytes
+    }
 
     /// The definition of CRC-32C, one bit at a time, written apart from the tables so a mistake
     /// in either one fails the tests.
@@ -208,34 +222,52 @@ mod tests {
 
     #[test]
     fn matches_bitwise_reference_on_random_inputs() {
-        let mut rng = TestRng::new(0x3C3C_0001);
-        for _ in 0..2_000 {
-            // Lengths up to 300 cover every remainder after the eight-byte blocks.
-            let mut bytes = vec![0; rng.below(301)];
-            rng.fill(&mut bytes);
-            assert_eq!(
-                crc32c(&bytes),
-                bitwise_reference(&bytes),
-                "input {bytes:02x?}"
-            );
-        }
+        check(
+            "crc32c matches the bitwise reference",
+            2_000,
+            random_bytes,
+            |bytes| {
+                assert_eq!(
+                    crc32c(bytes),
+                    bitwise_reference(bytes),
+                    "input {bytes:02x?}"
+                );
+                Ok(())
+            },
+        );
     }
 
     #[test]
     fn split_updates_match_one_shot() {
-        let mut rng = TestRng::new(0x3C3C_0002);
-        for _ in 0..2_000 {
-            let mut bytes = vec![0; rng.below(301)];
-            rng.fill(&mut bytes);
-            let mut crc = Crc32c::new();
-            let mut rest = bytes.as_slice();
-            while !rest.is_empty() {
-                let (piece, after) = rest.split_at(rng.below(rest.len() + 1));
-                crc.update(piece);
-                rest = after;
-            }
-            assert_eq!(crc.finish(), crc32c(&bytes), "input {bytes:02x?}");
-        }
+        check(
+            "split updates match one shot",
+            2_000,
+            |rng| {
+                let bytes = random_bytes(rng);
+                // The lengths of the pieces to pass to `update`, in order, adding up to the
+                // whole input. A piece may be empty.
+                let mut pieces = Vec::new();
+                let mut left = bytes.len();
+                while left > 0 {
+                    let piece = below(rng, left + 1);
+                    pieces.push(piece);
+                    left -= piece;
+                }
+                (bytes, pieces)
+            },
+            |(bytes, pieces)| {
+                let mut crc = Crc32c::new();
+                let mut rest = bytes.as_slice();
+                for &piece in pieces {
+                    let (piece, after) = rest.split_at(piece);
+                    crc.update(piece);
+                    rest = after;
+                }
+                assert!(rest.is_empty(), "the pieces cover the input");
+                assert_eq!(crc.finish(), crc32c(bytes), "input {bytes:02x?}");
+                Ok(())
+            },
+        );
     }
 
     #[test]

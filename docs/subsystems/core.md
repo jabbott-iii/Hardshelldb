@@ -2,14 +2,14 @@
 
 `hardshell-core` is layer 0 of the workspace: the small pieces every other crate needs and that
 depend on nothing but `std` and `nadir-core`. It holds the error conventions and SQLSTATE codes
-(M0.2), and the CRC-32C checksum and variable-length integers (M0.3). It will also hold the
-logging hook that libraries report through, thin wrappers over `nadir-core` for random numbers,
-property tests, argument parsing, and UTC timestamps, and later a CSV codec. Its checksum and
-varint decoder never panic on input, and their formats never change once a file uses them. The
-logging hook (M0.4) will let library crates report diagnostics without printing. ADR-0004
-(first-party dependencies only, with `nadir-core` 0.4 behind wrapper modules) and ADR-0006
-(safety over speed, including keyed hashing of user data) shaped it, and ADR-0014 (CRC-32C on
-every page and frame) fixes its checksum.
+(M0.2), the CRC-32C checksum and variable-length integers (M0.3), and the logging hook that
+library crates report through, with thin wrappers over `nadir-core` for random numbers, property
+tests, and argument parsing (M0.4). A wrapper for UTC timestamps comes with its first user, and
+a CSV codec in M8.1. Its checksum and varint decoder never panic on input, and their formats
+never change once a file uses them. The logging hook lets library crates report diagnostics
+without printing. ADR-0004 (first-party dependencies only, with `nadir-core` 0.4 behind wrapper
+modules) and ADR-0006 (safety over speed, including keyed hashing of user data) shaped it, and
+ADR-0014 (CRC-32C on every page and frame) fixes its checksum.
 
 ## Why one small foundation crate
 
@@ -177,21 +177,23 @@ format in `hardshell-types` (`subsystems/types.md`).
 
 ## Logging hook
 
-Planned in M0.4. Library crates never print (`rust.md`). They will report diagnostics through the
+Built in M0.4. Library crates never print (`rust.md`). They report diagnostics through the
 macros in `hardshell_core::log`: `error!`, `warn!`, `info!`, `debug!`, and `trace!`. Each record
 carries its level, its target (the module path of the code that logged it), and its message as
-`fmt::Arguments`.
+`fmt::Arguments`, which is formatted only if a sink receives it.
 
 The hook is silent until the application installs a sink. With no sink, the maximum level is
-`Off`, every macro returns after one atomic load, and no message is formatted. An application
-installs one sink for the process, with a maximum level; records above that level are skipped
-before formatting.
+off, every macro returns after one atomic load, and no argument is evaluated or formatted. An
+application installs one sink for the process, with a maximum level; records above that level
+are skipped the same way, before formatting.
 
-Planned in M0.4; the code settles the details.
+Built in M0.4 as sketched here; the API reference generated from the code is authoritative.
 
 ```rust
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Level { Error, Warn, Info, Debug, Trace }
 
+#[derive(Clone, Copy, Debug)]
 pub struct Record<'a> {
     pub level: Level,
     pub target: &'static str,
@@ -202,51 +204,145 @@ pub trait Sink: Send + Sync {
     fn log(&self, record: &Record<'_>);
 }
 
-/// Installs the process's sink, replacing any earlier one. `None` turns logging off.
-pub fn set_sink(sink: Option<std::sync::Arc<dyn Sink>>, max_level: Level);
+/// Installs the process's sink, replacing any earlier one.
+pub fn set_sink(sink: std::sync::Arc<dyn Sink>, max_level: Level);
+/// Removes the sink, which turns logging off.
+pub fn remove_sink();
+/// Whether a record at `level` would reach the sink.
+pub fn enabled(level: Level) -> bool;
+/// Sends one record to the sink; the macros call it.
+pub fn log(record: &Record<'_>);
 
 /// For the binaries: forwards every record to `nadir-core`'s logger.
 pub fn forward_to_nadir(max_level: Level);
 ```
 
+The code settled these details:
+
+- **Installing and removing are two functions.** The sketch's `set_sink(None, level)` would
+  have taken a level that means nothing, so `remove_sink` turns logging off instead.
+- **The level is checked twice.** The macros read one atomic, the rank of the sink's maximum
+  level (0 when there is no sink), before they evaluate their arguments. `log` then checks the
+  record against the level stored with the sink itself, so a sink never receives a record above
+  its level, even when another thread installs a new sink between the two checks.
+- **No lock is held while a sink runs.** `log` clones the sink's `Arc` under a read lock and
+  releases the lock before calling it, so a sink may call `set_sink` or `remove_sink`, and a
+  replaced sink is dropped after the lock is released, so its `Drop` may log.
+- **`Record` isn't `#[non_exhaustive]`**, because the macros build it in other crates, which
+  that attribute forbids. Adding a field would break those crates, so `Record` stays as it is
+  until 1.0.
+
 The `hardshell` shell and the `hardshelldb` server call `forward_to_nadir`, which installs a sink
-that hands each record to `nadir-core`'s logger: stderr, a rotating file, and an in-memory buffer
-of recent lines suit a command-line tool and a server. `nadir-core`'s own macros record the
-module path of the code that calls them, which here would be `hardshell_core::log`, so M0.4 must
-choose the `nadir-core` entry point that keeps the original record's target, and test that it
-does. An application that embeds `hardshellite` can install its own sink instead, forwarding to
+that hands each record to `nadir-core`'s logger. That logger writes each record as a line with
+the time in UTC, the level, the target, and the message: to stderr, which it does by default, to
+a rotating file once one is opened, and to an in-memory buffer of the last 1,000 lines. Wrappers
+for opening the file and choosing whether to write to stderr come with the tasks that need them
+(M8.2 and M11.4). `forward_to_nadir` also sets `nadir-core`'s default level to `max_level`;
+otherwise its own filter, which starts at `Info`, would drop the debug and trace records this
+hook sends.
+
+`nadir-core`'s macros record the module path of the code that calls them, which here would be
+`hardshell_core::log`. The sink calls `nadir_core::log::__log` instead, the function those macros
+call, which takes the target as an argument, so each record keeps the target of the code that
+logged it. `__log` is public but hidden from `nadir-core`'s docs, so a later version could change
+it without notice; `tests/log_forward.rs` checks that it still keeps the target.
+
+An application that embeds `hardshellite` can install its own sink instead, forwarding to
 whatever logger it uses. Code on hot paths, such as the buffer pool's lookup, doesn't log at all.
 
 ## Wrappers over `nadir-core`
 
-Planned in M0.4. Each wrapper exposes only what the workspace uses, under hardshellDB's names, so
-the rest of the workspace never names a `nadir-core` type.
+Each wrapper exposes only what the workspace uses, under hardshellDB's names, so the rest of the
+workspace never names a `nadir-core` type.
 
-| Module | Wraps | Used for |
-| :- | :- | :- |
-| `rng` | `nadir_core::Pcg32` | Seeded random numbers that are the same on every OS: workloads, fault schedules, fuzzing, and test data. Never for secrets or keys |
-| `testing` | `nadir_core::testing::check` and `check_sized` | Property tests: run a check on many generated inputs and report the seed of a failure, so it can be replayed |
-| `args` | `nadir_core::cli::Args` | Argument parsing in `hardshell`, `hardshelldb`, and `xtask` |
-| `time` | `nadir_core::civil::DateTime` | UTC timestamps in log lines and in the names of fuzz-crash and backup files. SQL dates and times are separate, in `hardshell-types` |
+| Module | Wraps | Used for | Task |
+| :- | :- | :- | :- |
+| `rng` | `nadir_core::Pcg32` | Seeded random numbers that are the same on every OS: workloads, fault schedules, fuzzing, and test data. Never for secrets or keys | M0.4 |
+| `testing` | `nadir_core::testing::check` and `check_sized` | Property tests: run a check on many generated inputs and report the seed of a failure, so it can be replayed | M0.4 |
+| `args` | `nadir_core::cli::Args` | Argument parsing in `hardshell`, `hardshelldb`, and `xtask` | M0.4 |
+| `time` | `nadir_core::civil::DateTime` | UTC timestamps, such as in the names of backup files. SQL dates and times are separate, in `hardshell-types` | Its first user |
 
-Planned in M0.4; the code settles the details.
+Built in M0.4 as sketched here, except `time`; the API reference generated from the code is
+authoritative.
 
 ```rust
 pub mod rng {
+    #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Pcg32(/* nadir_core::Pcg32 */);
     impl Pcg32 {
-        pub fn new(seed: u64, stream: u64) -> Self;
+        pub const fn new(seed: u64, stream: u64) -> Self;
         pub fn next_u32(&mut self) -> u32;
         pub fn next_u64(&mut self) -> u64;
         pub fn below(&mut self, bound: u64) -> u64;
         pub fn fill(&mut self, out: &mut [u8]);
     }
 }
+
+pub mod testing {
+    pub const SEED_VAR: &str = "NADIR_SEED";
+    pub const MAX_SIZE: u32 = 100;
+    pub fn check<T: Debug>(name: &str, cases: u32,
+        generate: impl Fn(&mut Pcg32) -> T, property: impl Fn(&T) -> Result<(), String>);
+    pub fn check_sized<T: Debug>(name: &str, cases: u32,
+        generate: impl Fn(&mut Pcg32, u32) -> T, property: impl Fn(&T) -> Result<(), String>);
+}
+
+pub mod args {
+    #[derive(Clone, Debug)]
+    pub struct Args(/* nadir_core::cli::Args */);
+    impl Args {
+        pub fn new<I: IntoIterator<Item: Into<String>>>(args: I) -> Self;
+        pub fn from_env() -> Self;
+        pub fn subcommand(&mut self) -> Option<String>;
+        pub fn flag(&mut self, name: &str) -> bool;
+        pub fn value(&mut self, name: &str) -> Result<Option<String>, ArgsError>;
+        pub fn parsed<T: FromStr>(&mut self, name: &str) -> Result<Option<T>, ArgsError>;
+        pub fn finish(self) -> Result<Vec<String>, ArgsError>;
+    }
+
+    #[non_exhaustive]
+    pub enum ArgsError {
+        MissingValue { option: String },
+        InvalidValue { option: String, value: String },
+        Unexpected { argument: String },
+    }
+}
 ```
 
-A property test prints its seed when it fails, and the environment variable
-`HARDSHELL_TEST_SEED` replays that seed. The variable chooses test inputs only; it never changes
-how the code under test behaves (`testing.md`).
+The code settled these details:
+
+- **`next_u64` takes two 32-bit steps**, the first in the high half. **`below`** draws again
+  when a draw would favor small results (rejection sampling), so every result is equally
+  likely, and it panics on a bound of 0. **`fill`** takes one 32-bit step for each group of four
+  bytes, in little-endian order, so the bytes are the same on every target.
+- **The harness hands each case a `rng::Pcg32`.** `nadir-core`'s harness makes a
+  `nadir_core::Pcg32` for each case; the wrapper moves it into a `rng::Pcg32` for the generator
+  and back afterward, because safe Rust can't view one type as the other in place.
+- **The seed variable is `NADIR_SEED`**, which the harness inside reads; the user chose it on
+  2026-12-04 over a harness of hardshellDB's own that would read `HARDSHELL_TEST_SEED`.
+  `testing::SEED_VAR` names it.
+- **`ArgsError` reports `22023`** (`invalid_parameter_value`) for every variant, the code
+  PostgreSQL uses for a setting or an argument that has a value it can't take. Its messages
+  match `nadir-core`'s: ``option `--secs` needs a value``, ``invalid value `soon` for option
+  `--secs` ``, and ``unexpected argument `--frobnicate` ``. It is `#[non_exhaustive]` because a
+  later `nadir-core` may report more kinds of error.
+- **`time` isn't built yet.** No code needs it: `nadir-core`'s logger stamps its own lines, and
+  fuzz crashes are named by a hash (`subsystems/xtask.md`). The user chose on 2026-12-04 to
+  build it with its first user, such as the names of backup files.
+
+A property test prints a report when it fails: the property's name, the case, the seed, the
+input, and the reason, ending with the command that replays it:
+
+```text
+property `no multiples of eight` failed at case 1 of 1000 (seed 0x4e41444952200001)
+  error: 77832 is a multiple of eight
+  input: 77832
+  to reproduce, run the test again with NADIR_SEED=0x4e41444952200001
+```
+
+Without `NADIR_SEED`, the seed is fixed, so every run checks the same inputs; setting it to
+another value tries others. The variable chooses test inputs only; it never changes how the code
+under test behaves (`testing.md`).
 
 ## CSV codec
 
@@ -281,12 +377,19 @@ Malformed input, such as a quote that never closes or text after a closing quote
    and the length is 1 to 10 bytes.
 5. Every byte string is either the one canonical encoding of a value or is rejected with the
    variant that describes it; decoding never reads past the input and never panics.
-6. With no sink installed, a log macro formats nothing and writes nothing to stdout or stderr.
+6. With no sink installed, a log macro evaluates and formats nothing and writes nothing to
+   stdout or stderr.
 7. `Pcg32` with the same seed and stream returns the same sequence on all six targets.
 8. Writing a table of fields and `NULL`s as CSV and reading it back returns the same table, for
    every combination of delimiter, quote, and header options.
 9. CSV input over any limit fails with that limit's error before the reader allocates past it,
    and no input makes the reader panic.
+10. A sink receives exactly the records at or below its maximum level, each with the target of
+    the code that logged it, and a record above that level is never formatted.
+11. A failing property test reports its seed, and running it again with that seed in
+    `NADIR_SEED` reports the same failure.
+12. `forward_to_nadir` hands each record at or below its level to `nadir-core`'s logger with the
+    record's own target.
 
 ## Tests
 
@@ -297,21 +400,21 @@ Malformed input, such as a quote that never closes or text after a closing quote
 | 3 | `crc32c::tests::split_updates_match_one_shot`, a property test over random inputs and split points | M0.3 |
 | 4 | `varint::tests::round_trips_every_width`, which checks the smallest and largest value of each width from 1 to 10 bytes and 10,000 random values, and `round_trips_signed_values` | M0.3 |
 | 5 | Tests for each rejected form: `rejects_truncated`, `rejects_overlong`, `rejects_overflow`; `matches_the_model_on_every_input_up_to_two_bytes` and `matches_the_model_on_random_inputs` (100,000 inputs of up to 12 bytes), which compare the decoder with a second one written differently and check that every accepted varint re-encodes to the same bytes; the `varint` fuzz target in `cargo xtask fuzz-smoke` | M0.3, M0.6 |
-| 6 | `tests/log_silent.rs`: logs a value whose `Display` counts its calls, with no sink, and asserts the count is zero | M0.4 |
-| 7 | `rng::tests::sequence_is_fixed`, which compares the first values for fixed seeds with values recorded in the test; CI runs it on all six targets (M0.8) | M0.4 |
+| 6 | `tests/log_silent.rs`: runs itself as a child process that logs at every level, with no sink, a value whose `Display` counts its calls; the child checks that the count is zero and no level is enabled, and the parent checks that the child wrote nothing to stdout or stderr | M0.4 |
+| 7 | `rng::tests::sequence_is_fixed`, which checks the output of PCG32's reference implementation that its authors publish in their `pcg-c` repository (`test-high/expected/check-pcg32.out`); `next_u64_puts_the_first_step_high`, `below_matches_the_model`, `below_rejects_draws_that_would_bias_it`, and `fill_matches_the_model`, which check values from an independent PCG32 written in Python; CI runs them on all six targets (M0.8) | M0.4 |
 | 8 | `csv::tests::round_trips_tables`, a property test | M8.1 |
 | 9 | One test per limit (`rejects_field_over_limit` and the rest), malformed-input tests that assert `22P04` with the line and column, and the `csv` fuzz target | M8.1 |
+| 10 | `log::tests`: `sink_receives_records_up_to_its_level_with_their_target`, `skipped_records_are_not_formatted_or_evaluated`, `enabled_follows_the_sinks_level`, `log_checks_the_level_of_a_record_passed_directly`, and the tests that replace and remove sinks, including from inside a sink and from a replaced sink's `Drop` | M0.4 |
+| 11 | `tests/testing_replay.rs`: runs a failing property in a child process with no seed, then with the seed its report names (expecting the same report), then with another seed (expecting another input); `testing::tests` check the report's lines, the shrinking of `check_sized`, and that each case draws from the harness's generator | M0.4 |
+| 12 | `tests/log_forward.rs`: logs at every level from a module of its own and reads `nadir-core`'s in-memory buffer back, at two maximum levels | M0.4 |
 
-The property tests of M0.3 draw their inputs from `test_rng`, a SplitMix64 generator (a small
-seeded generator that adds a constant to its state and scrambles the sum) with a fixed seed in
-each test, compiled only into test builds. A failure names its input, and the fixed seed makes it
-recur on every run. M0.4 moves these tests onto `testing`, so a failure also prints its seed and
-`HARDSHELL_TEST_SEED` can try others, and removes `test_rng`.
+The property tests of M0.3 run on `testing::check` since M0.4, so a failure prints its seed and
+`NADIR_SEED` can try others.
 
 The error pattern is tested by `sqlstate::tests::error_*`, on an example enum with one variant
 that wraps a `std::io::Error` and one that doesn't: it formats as one lowercase line, keeps its
 source, joins with that source into one line, and reports its code directly and through
 `dyn SqlError`. Each crate's own tests check its real messages and codes exactly (M0.2).
 
-The forwarding sink is tested in `tests/log_forward.rs`, which checks that a record logged in one
-module reaches `nadir-core`'s in-memory buffer with that module's target (M0.4).
+`args::tests` check each form of argument, each error with its message and code, and that
+`from_env` leaves out the program's name (M0.4).
