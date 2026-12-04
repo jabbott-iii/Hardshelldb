@@ -2,13 +2,14 @@
 
 `hardshell-core` is layer 0 of the workspace: the small pieces every other crate needs and that
 depend on nothing but `std` and `nadir-core`. It holds the error conventions and SQLSTATE codes
-(M0.2). It will also hold the CRC-32C checksum, variable-length integers, the logging hook that
-libraries report through, thin wrappers over `nadir-core` for random numbers, property tests,
-argument parsing, and UTC timestamps, and later a CSV codec. It will guarantee that none of these
-panics on input, that the checksum and integer formats never change once a file uses them, and that
-a library crate never prints. ADR-0004 (first-party dependencies only, with `nadir-core` 0.4 behind
-wrapper modules) and ADR-0006 (safety over speed, including keyed hashing of user data) shaped it,
-and ADR-0014 (CRC-32C on every page and frame) fixes its checksum.
+(M0.2), and the CRC-32C checksum and variable-length integers (M0.3). It will also hold the
+logging hook that libraries report through, thin wrappers over `nadir-core` for random numbers,
+property tests, argument parsing, and UTC timestamps, and later a CSV codec. Its checksum and
+varint decoder never panic on input, and their formats never change once a file uses them. The
+logging hook (M0.4) will let library crates report diagnostics without printing. ADR-0004
+(first-party dependencies only, with `nadir-core` 0.4 behind wrapper modules) and ADR-0006
+(safety over speed, including keyed hashing of user data) shaped it, and ADR-0014 (CRC-32C on
+every page and frame) fixes its checksum.
 
 ## Why one small foundation crate
 
@@ -85,18 +86,18 @@ from the constants.
 
 ## CRC-32C
 
-Planned in M0.3. `crc32c(bytes)` will return the CRC-32C of a slice, and `Crc32c` will compute one
-over data that arrives in pieces. The implementation is software only, with no `unsafe` and no
+Built in M0.3. `crc32c(bytes)` returns the CRC-32C of a slice, and `Crc32c` computes one over
+data that arrives in pieces. The implementation is software only, with no `unsafe` and no
 CPU-specific instructions (ADR-0005, no `unsafe` code): the slice-by-8 method, which looks up
 eight bytes at a time in eight tables of 256 entries each. The tables are computed by a `const
 fn` at compile time, so no code runs at startup to build them.
 
-Planned in M0.3; the code settles the details.
+Built in M0.3 as sketched here; the API reference generated from the code is authoritative.
 
 ```rust
 pub fn crc32c(bytes: &[u8]) -> u32;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Crc32c { /* running state */ }
 
 impl Crc32c {
@@ -104,35 +105,71 @@ impl Crc32c {
     pub fn update(&mut self, bytes: &[u8]);
     pub fn finish(&self) -> u32;
 }
+
+impl Default for Crc32c { /* the same as `new` */ }
 ```
+
+The code settled these details:
+
+- **Both items are at the crate root**, as `hardshell_core::crc32c` and `hardshell_core::Crc32c`.
+- **The value is the standard CRC-32C**: the reflected Castagnoli polynomial `0x82F63B78`, an
+  initial state of all ones, and a final inversion, so the CRC-32C of no bytes is 0. These are
+  the parameters RFC 3720 (iSCSI) uses, and the tests check its examples.
+- **`finish` borrows the state**, so a caller can read the CRC of the data so far and keep
+  adding to it.
+- **Table entry `k`, `b`** is the state that byte `b` leaves after it and `k` zero bytes have
+  been processed. The `const fn` computes each entry with the one-bit-at-a-time definition
+  rather than by looking up earlier entries, so it needs no `as` conversion to compute an index.
 
 M0.7 measures its throughput on 4 KiB pages; a hardware version is a backlog item whose trigger
 is CRC-32C above 10% of a budget benchmark's time (ADR-0014).
 
 ## Variable-length integers
 
-Planned in M0.3. A varint stores small numbers in fewer bytes. hardshellDB's format is unsigned
+Built in M0.3. A varint stores small numbers in fewer bytes. hardshellDB's format is unsigned
 LEB128: each byte holds seven bits of the value, least significant group first, and its high bit
 says whether another byte follows. A `u64` takes 1 to 10 bytes. Signed values are first mapped
 with zigzag encoding (0, −1, 1, −2, … become 0, 1, 2, 3, …), so small negative numbers stay
 short.
 
-Decoding is strict, because varints are read from files that may be damaged or hostile. It will
-reject, each with its own variant of `VarintError`:
+Decoding is strict, because varints are read from files that may be damaged or hostile. It
+rejects, each with its own variant of `VarintError`:
 
 - **truncated** input, where the last byte read still has its continuation bit set;
 - **overlong** encodings, which use more bytes than the value needs (such as `0x80 0x00` for 0),
   so each value has exactly one encoding and two encodings of a key never compare differently;
 - **overflow**, where a 10th byte carries bits beyond 64.
 
-Planned in M0.3; the code settles the details.
+Built in M0.3 as sketched here, in the module `hardshell_core::varint`; the API reference
+generated from the code is authoritative.
 
 ```rust
+pub const MAX_LEN: usize = 10;
+
 pub fn encode_u64(value: u64, out: &mut Vec<u8>) -> usize;
 pub fn decode_u64(input: &[u8]) -> Result<(u64, usize), VarintError>;
 pub fn encode_i64(value: i64, out: &mut Vec<u8>) -> usize;
 pub fn decode_i64(input: &[u8]) -> Result<(i64, usize), VarintError>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VarintError { Truncated, Overlong, Overflow }
 ```
+
+The code settled these details:
+
+- **The functions live in a module**, `hardshell_core::varint`, because names such as
+  `encode_u64` would be unclear at the crate root.
+- **`MAX_LEN` is the decoder's limit.** The decoder reads at most 10 bytes, and never past the
+  end of its input, whatever the input claims. A 10th byte may hold only bit 63, so any 10th
+  byte above `0x01` is an overflow, including one whose continuation bit says an 11th byte
+  follows. A 10th byte of `0x00` is overlong, like any last byte of zero after the first.
+- **Encoding appends and returns the count**, so a caller can write several fields into one
+  buffer. Decoding returns the value and the number of bytes it took, and leaves the bytes after
+  it unread, so the caller knows where the next field starts.
+- **`VarintError` isn't `#[non_exhaustive]`.** Its three variants cover every way a byte string
+  can fail to start with a valid varint, so no variant will be added.
+- **The messages** are `varint ends before its last byte`, `varint takes more bytes than its
+  value needs`, and `varint goes past 64 bits`. Each error has no source.
 
 Varints appear inside pages, so a `VarintError` maps to `XX001` (`data_corrupted`). Varints
 don't keep numeric order when compared as bytes; the order-preserving key encoding is a separate
@@ -256,13 +293,20 @@ Malformed input, such as a quote that never closes or text after a closing quote
 | Invariant | Test | Task |
 | :- | :- | :- |
 | 1 | `sqlstate::tests::codes_are_well_formed`, and `codes_match_postgresql_appendix_a`, which checks each constant's code and name against a list copied from Table A.1 of PostgreSQL 19.0's appendix A; `new_rejects_*` check the constructor's guard | M0.2 |
-| 2 | `crc32c::tests::matches_check_value` and `matches_rfc3720_vectors` | M0.3 |
+| 2 | `crc32c::tests::matches_check_value` and `matches_rfc3720_vectors`, which checks all five examples in RFC 3720's appendix B.4; `matches_bitwise_reference_on_random_inputs` compares the tables with a one-bit-at-a-time version on 2,000 random inputs of 0 to 300 bytes | M0.3 |
 | 3 | `crc32c::tests::split_updates_match_one_shot`, a property test over random inputs and split points | M0.3 |
-| 4, 5 | `varint::tests::round_trips_every_width`, property tests over random values, and tests for each rejected form: `rejects_truncated`, `rejects_overlong`, `rejects_overflow`; the `varint` fuzz target in `cargo xtask fuzz-smoke` | M0.3, M0.6 |
+| 4 | `varint::tests::round_trips_every_width`, which checks the smallest and largest value of each width from 1 to 10 bytes and 10,000 random values, and `round_trips_signed_values` | M0.3 |
+| 5 | Tests for each rejected form: `rejects_truncated`, `rejects_overlong`, `rejects_overflow`; `matches_the_model_on_every_input_up_to_two_bytes` and `matches_the_model_on_random_inputs` (100,000 inputs of up to 12 bytes), which compare the decoder with a second one written differently and check that every accepted varint re-encodes to the same bytes; the `varint` fuzz target in `cargo xtask fuzz-smoke` | M0.3, M0.6 |
 | 6 | `tests/log_silent.rs`: logs a value whose `Display` counts its calls, with no sink, and asserts the count is zero | M0.4 |
 | 7 | `rng::tests::sequence_is_fixed`, which compares the first values for fixed seeds with values recorded in the test; CI runs it on all six targets (M0.8) | M0.4 |
 | 8 | `csv::tests::round_trips_tables`, a property test | M8.1 |
 | 9 | One test per limit (`rejects_field_over_limit` and the rest), malformed-input tests that assert `22P04` with the line and column, and the `csv` fuzz target | M8.1 |
+
+The property tests of M0.3 draw their inputs from `test_rng`, a SplitMix64 generator (a small
+seeded generator that adds a constant to its state and scrambles the sum) with a fixed seed in
+each test, compiled only into test builds. A failure names its input, and the fixed seed makes it
+recur on every run. M0.4 moves these tests onto `testing`, so a failure also prints its seed and
+`HARDSHELL_TEST_SEED` can try others, and removes `test_rng`.
 
 The error pattern is tested by `sqlstate::tests::error_*`, on an example enum with one variant
 that wraps a `std::io::Error` and one that doesn't: it formats as one lowercase line, keeps its

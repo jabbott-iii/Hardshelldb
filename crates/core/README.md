@@ -2,10 +2,10 @@
 
 The small pieces that every other hardshellDB crate needs. Today that is
 the SQLSTATE codes (PostgreSQL's five-character error codes) and the trait
-that every hardshellDB error implements to report one. The CRC-32C
-checksum, variable-length integers, a logging hook that stays silent until
-an application installs a callback, and wrappers over `nadir-core` for
-random numbers, property tests, argument parsing, and timestamps are
+that every hardshellDB error implements to report one, the CRC-32C
+checksum, and variable-length integers. A logging hook that stays silent
+until an application installs a callback, and wrappers over `nadir-core`
+for random numbers, property tests, argument parsing, and timestamps are
 planned.
 
 It is part of [hardshellDB](https://github.com/jabbott-iii/hardshellDB), a
@@ -21,9 +21,9 @@ hardshellDB is built in the open, one task of its
 at a time, and this crate is at the start of that plan:
 
 - **Built:** `SqlState`, with a constant for each SQLSTATE code that
-  hardshellDB reports, and the `SqlError` trait (task M0.2).
-- **Planned:** the CRC-32C checksum and variable-length integers (M0.3), and
-  the logging hook and the `nadir-core` wrappers (M0.4).
+  hardshellDB reports, and the `SqlError` trait (task M0.2); the CRC-32C
+  checksum and variable-length integers (M0.3).
+- **Planned:** the logging hook and the `nadir-core` wrappers (M0.4).
 
 Until 1.0, any release may change the API.
 
@@ -42,6 +42,25 @@ assert_eq!(code.as_str(), "42P01");
 ```
 
 Match errors by their code, never by their message text, which may change.
+
+The storage crates use the checksum and the variable-length integers in
+the formats they write to disk. Decoding a varint never panics: bytes that
+aren't the one valid encoding of a value fail with an error that reports
+`XX001` (`data_corrupted`):
+
+```rust
+use hardshell_core::varint::{self, VarintError};
+use hardshell_core::{SqlError, SqlState, crc32c};
+
+assert_eq!(crc32c(b"123456789"), 0xE306_9283);
+
+let mut bytes = Vec::new();
+varint::encode_u64(300, &mut bytes);
+assert_eq!(varint::decode_u64(&bytes), Ok((300, 2)));
+
+assert_eq!(varint::decode_u64(&[0x80]), Err(VarintError::Truncated));
+assert_eq!(VarintError::Truncated.sqlstate(), SqlState::DATA_CORRUPTED);
+```
 
 ## Documentation
 

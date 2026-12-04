@@ -120,7 +120,20 @@ locally and in CI on all six targets, before any engine code exists.
     - An error formats as one lowercase line, keeps its source, and reports its SQLSTATE.
   - Verify: `cargo test -p hardshell-core --locked sqlstate` (expect every test to pass)
 
-- [ ] **M0.3 — core: CRC-32C and varints**
+- [x] **M0.3 — core: CRC-32C and varints**
+  - Note (2026-12-04): `hardshell_core::crc32c` and `Crc32c` match all five examples in RFC 3720
+    (iSCSI), appendix B.4, read from the RFC that day. The RFC doesn't say in which order it
+    prints a CRC's bytes; they match read least significant first, so its `aa 36 91 8a` is
+    `0x8A9136AA`. A one-bit-at-a-time version in Python gave the same five values and the check
+    value.
+  - Note: the varints are in the module `hardshell_core::varint`, with `MAX_LEN = 10` as the
+    decoder's limit. A 10th byte above `0x01` is `Overflow`, including one that says an 11th byte
+    follows; a 10th byte of `0x00` is `Overlong`, like any last byte of zero after the first.
+    `VarintError` maps to `XX001` and has three variants, which cover every way a byte string can
+    fail, so it isn't `#[non_exhaustive]`.
+  - Note: planting 12 bugs one at a time (a swapped table, the IEEE polynomial, a missing
+    inversion, a removed overlong check, a wrong shift, a length off by one, and others) failed
+    the tests each time.
   - Depends: M0.1
   - Do:
     - Build "CRC-32C" and "Variable-length integers" in `docs/subsystems/core.md`, in software
@@ -134,6 +147,10 @@ locally and in CI on all six targets, before any engine code exists.
     varint` (expect both to pass)
 
 - [ ] **M0.4 — core: logging, RNG, and property tests over `nadir-core`**
+  - Note (from M0.3): the CRC-32C and varint property tests draw their inputs from
+    `crates/core/src/test_rng.rs`, a SplitMix64 generator with a fixed seed in each test,
+    compiled only into test builds. Move those tests onto `testing`, so a failure prints its
+    seed, then delete `test_rng.rs` and its paragraph under "Tests" in `docs/subsystems/core.md`.
   - Depends: M0.1
   - Do:
     - Rerun the owner and source checks in `.claude/rules/dependencies.md` for `nadir-core`, then
@@ -170,6 +187,11 @@ locally and in CI on all six targets, before any engine code exists.
     (expect each check's fixture tests to pass)
 
 - [ ] **M0.6 — xtask: fuzz-smoke harness**
+  - Note (from M0.3): beyond not panicking, the `varint` target can check that every accepted
+    input re-encodes to the bytes it took, as `check_against_model` in
+    `crates/core/src/varint.rs` does. The seeds can come from that file's tests: one valid
+    varint of each width from 1 to 10 bytes, and the rejected inputs in `rejects_truncated`,
+    `rejects_overlong`, and `rejects_overflow`.
   - Depends: M0.3, M0.5
   - Do:
     - Build `fuzz-smoke` in `docs/subsystems/xtask.md`, with its first target, `varint`, and seeds

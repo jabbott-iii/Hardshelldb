@@ -41,6 +41,7 @@ engine), the operator who writes `hardshelldb.conf`, the OS, the Rust toolchain,
 | Text input of values, such as `'2026-13-45'::date` | `hardshell-types` | Length and range checks per type | `value-text` (M4.4) |
 | Database file header and pages | `hardshell-storage`, `hardshell-btree` | Checksums, page-number bounds, tree depth, cycle detection | `db-open` (M1.4), `btree-open` (M3.5) |
 | WAL file | `hardshell-storage` recovery | Checksums and salts on every frame; replay stops at the first invalid frame | `wal-recover` (M2.5) |
+| Variable-length integers inside pages | `hardshell_core::varint` | At most `varint::MAX_LEN` (10) bytes per value, never past the end of the input | `varint` (M0.6) |
 | Encoded rows | `hardshell-types` | Column counts and lengths checked against the page | `row-decode` (M4.6) |
 | CSV | `hardshell-core` CSV codec | Field and record size limits | `csv` (M8.1) |
 | Wire-protocol messages | `hardshell-wire` | A length limit for every message type, checked before allocating | `wire` (M11.2) |

@@ -1,8 +1,9 @@
 # hardshellDB — guide for coding agents
 
 **Status: M0 in progress.** The Cargo workspace and its 15 packages exist (M0.1), and
-`hardshell-core` holds the SQLSTATE codes and the error trait (M0.2), but no engine code exists
-yet. The plan is in `docs/`, and the next task is M0.3 in `docs/roadmap.md`.
+`hardshell-core` holds the SQLSTATE codes and the error trait (M0.2) and the CRC-32C checksum
+and varints (M0.3), but no engine code exists yet. The plan is in `docs/`, and the next task is
+M0.4 in `docs/roadmap.md`.
 
 hardshellDB is a SQL database engine in Rust, with SQL modeled on PostgreSQL's, reached three
 ways: the embedded `hardshellite` crate, the `hardshell` shell, and the `hardshelldb` server
