@@ -41,9 +41,11 @@ so they can fill them in.
 - **Unsafe policy:** forbidden everywhere, with `#![forbid(unsafe_code)]` in every crate and no
   planned exception (ADR-0005). An exception needs the user's approval, a benchmark that shows
   what it gains, and a new accepted architecture decision record (ADR) first
-- **Untrusted input:** none yet, because no code reads outside input. `SECURITY.md` names the
-  input to treat as hostile: SQL text, database and WAL files, CSV imports, and wire-protocol
-  messages. Each module that reads one belongs here, with where its limits are defined
+- **Untrusted input:** `SECURITY.md` names the input to treat as hostile: SQL text, database and
+  WAL files, CSV imports, and wire-protocol messages. Each module that reads one belongs here,
+  with where its limits are defined:
+  - `hardshell_core::varint` (`crates/core/src/varint.rs`) decodes integers from inside pages.
+    Its limit is `varint::MAX_LEN`, 10 bytes per value
 - **Errors:** one error enum per crate, implementing `Display` and `std::error::Error`, with every
   variant mapped to a PostgreSQL SQLSTATE code; no `unwrap()` in library code, and
   `expect("why")` only for true invariants ("Coding conventions" in `CONTRIBUTING.md`)
