@@ -34,8 +34,10 @@ branches".
   reference machine that M0.7 records, and enforced by `cargo xtask bench` from M0.7
 - **Security checks:** CodeQL code scanning with the `security-extended` queries, on the Rust
   code and the workflows, on every push and pull request to `main` and once a week
-  (`.github/workflows/codeql.yml`). No fuzz targets or hostile-input tests exist yet; the input
-  they must cover is the hostile input that `SECURITY.md` lists
+  (`.github/workflows/codeql.yml`); and `cargo xtask fuzz-smoke` (M0.6), the project's own
+  mutation fuzzer, whose targets are registered in `xtask/src/fuzz_targets.rs` with seeds in
+  `fuzz/corpus/<target>/`. Its one target so far is `varint`; the input the targets must cover is
+  the hostile input that `SECURITY.md` lists
 - **CI:** only CodeQL (`.github/workflows/codeql.yml`) runs today, and no workflow runs the tests
   yet. Which checks must pass before a merge is a branch protection setting on GitHub, which only
   an administrator can change
