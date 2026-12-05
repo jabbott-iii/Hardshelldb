@@ -941,6 +941,26 @@ mod tests {
         format!("fuzz-smoke: seed 0, {secs} s per target, timeout 1000 ms, memory limit 2048 MB")
     }
 
+    /// The line a run or a replay prints after its first line on an OS where it can't check
+    /// memory, and nothing on Linux.
+    const MEMORY_NOTE: &str = if cfg!(target_os = "linux") {
+        ""
+    } else {
+        "fuzz-smoke: the memory limit isn't checked on this OS: peak memory is read from \
+         /proc/self/status, which only Linux has\n"
+    };
+
+    /// The lines of a run's report, without the memory note. Where the note is printed, it must
+    /// be the second line, and taking it out leaves the same lines on every OS.
+    fn run_lines(out: &str) -> Vec<&str> {
+        let mut lines: Vec<&str> = out.lines().collect();
+        if let Some(note) = MEMORY_NOTE.strip_suffix('\n') {
+            assert_eq!(lines.get(1), Some(&note), "{out}");
+            lines.remove(1);
+        }
+        lines
+    }
+
     /// The summary line of a target, without its time, which varies: the text before ` in `
     /// and the text after ` s, `.
     fn summary_parts(line: &str) -> (&str, &str) {
@@ -963,7 +983,7 @@ mod tests {
         assert!(input.starts_with(b"FUZZ"), "input {input:02x?}");
         let name = format!("panic-{:08x}.bin", crc32c(&input));
         assert_eq!(path.file_name().unwrap().to_str(), Some(name.as_str()));
-        let lines: Vec<&str> = out.lines().collect();
+        let lines = run_lines(&out);
         assert_eq!(lines.len(), 4, "{out}");
         assert_eq!(lines[0], header(10));
         let (before, after) = summary_parts(lines[1]);
@@ -986,8 +1006,8 @@ mod tests {
         assert_eq!(
             out,
             format!(
-                "planted: replaying {shown}\n{shown}: the target panicked: planted panic\n\
-                 fuzz-smoke: 1 problem\n"
+                "planted: replaying {shown}\n{MEMORY_NOTE}\
+                 {shown}: the target panicked: planted panic\nfuzz-smoke: 1 problem\n"
             )
         );
     }
@@ -999,7 +1019,7 @@ mod tests {
         dir.write("fuzz/corpus/planted/b.bin", "FUZZ in the corpus");
         let (passed, out) = run_fuzz(&dir, &[&PLANTED], settings(10, 10_000));
         assert!(!passed);
-        let line = out.lines().nth(1).unwrap();
+        let line = run_lines(&out)[1];
         assert_eq!(
             summary_parts(line),
             ("planted: 2 corpus inputs and 0 mutated inputs", "1 failure")
@@ -1015,7 +1035,7 @@ mod tests {
         let (passed, out) = run_fuzz(&dir, &[&CHECKED, &PLAIN], settings(10, 100));
         assert!(!passed);
         let name = format!("check-{:08x}.bin", crc32c(b"BAD input"));
-        let lines: Vec<&str> = out.lines().collect();
+        let lines = run_lines(&out);
         assert_eq!(lines.len(), 5, "{out}");
         assert_eq!(
             summary_parts(lines[1]),
@@ -1043,7 +1063,7 @@ mod tests {
         dir.write("fuzz/corpus/plain/a.bin", "anything");
         let (passed, out) = run_fuzz(&dir, &[&PLAIN], settings(0, u64::MAX));
         assert!(passed);
-        let lines: Vec<&str> = out.lines().collect();
+        let lines = run_lines(&out);
         assert_eq!(lines.len(), 3, "{out}");
         assert_eq!(lines[0], header(0));
         assert_eq!(
@@ -1076,7 +1096,7 @@ mod tests {
         assert!(passed);
         assert!(elapsed >= Duration::from_secs(1), "{elapsed:?}");
         assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
-        let (before, after) = summary_parts(out.lines().nth(1).unwrap());
+        let (before, after) = summary_parts(run_lines(&out)[1]);
         assert!(before.starts_with("plain: 1 corpus input and "), "{out}");
         assert_eq!(after, "0 failures");
     }
@@ -1113,7 +1133,7 @@ mod tests {
         let (passed, out) = run_fuzz(&dir, &[&STALLS, &PLAIN], settings);
         assert!(!passed);
         let name = format!("hang-{:08x}.bin", crc32c(b"STALL here"));
-        let lines: Vec<&str> = out.lines().collect();
+        let lines = run_lines(&out);
         assert_eq!(lines.len(), 5, "{out}");
         assert_eq!(
             lines[0],
@@ -1145,8 +1165,8 @@ mod tests {
         assert_eq!(
             out,
             format!(
-                "stalls: replaying {shown}\n{shown}: the input ran for more than 100 ms\n\
-                 fuzz-smoke: 1 problem\n"
+                "stalls: replaying {shown}\n{MEMORY_NOTE}\
+                 {shown}: the input ran for more than 100 ms\nfuzz-smoke: 1 problem\n"
             )
         );
         HANG_RELEASED.store(true, Ordering::Release);
@@ -1187,7 +1207,7 @@ mod tests {
         MEMORY_RELEASED.store(true, Ordering::Release);
         assert!(!passed);
         let name = format!("memory-{:08x}.bin", crc32c(b"STALL for memory"));
-        let lines: Vec<&str> = out.lines().collect();
+        let lines = run_lines(&out);
         assert_eq!(lines.len(), 4, "{out}");
         let (before, after) = lines[2]
             .split_once(" MB, over the limit of 1 MB; ")
@@ -1275,8 +1295,8 @@ mod tests {
         assert_eq!(
             out,
             format!(
-                "plain: replaying {shown}\n{shown}: can't read the file: {os_message}\n\
-                 fuzz-smoke: 1 problem\n"
+                "plain: replaying {shown}\n{MEMORY_NOTE}\
+                 {shown}: can't read the file: {os_message}\nfuzz-smoke: 1 problem\n"
             )
         );
     }
@@ -1289,16 +1309,11 @@ mod tests {
         let (passed, out) = run_replay(dir.path(), &PLANTED, &path, settings(0, 0));
         assert!(passed);
         let shown = path.to_string_lossy();
-        assert_eq!(out, format!("planted: replaying {shown}\nfuzz-smoke: ok\n"));
+        assert_eq!(
+            out,
+            format!("planted: replaying {shown}\n{MEMORY_NOTE}fuzz-smoke: ok\n")
+        );
     }
-
-    /// The line a replay prints before its report on an OS where it can't check memory.
-    const MEMORY_NOTE: &str = if cfg!(target_os = "linux") {
-        ""
-    } else {
-        "fuzz-smoke: the memory limit isn't checked on this OS: peak memory is read from \
-         /proc/self/status, which only Linux has\n"
-    };
 
     /// Runs `fuzz-smoke --target varint --replay <file>` on the workspace at `root`.
     fn replay_varint(root: &Path, file: &str) -> (bool, String) {
@@ -1402,7 +1417,7 @@ mod tests {
         dir.write("fuzz/corpus/plain/a.bin", "anything");
         let (passed, out) = run_fuzz(&dir, &[&PLANTED, &PLAIN], settings(0, 0));
         assert!(!passed);
-        let lines: Vec<&str> = out.lines().collect();
+        let lines = run_lines(&out);
         assert_eq!(lines.len(), 4, "{out}");
         assert_eq!(
             summary_parts(lines[1]),
@@ -1592,7 +1607,7 @@ mod tests {
         let options = options(&["--target", "varint", "--secs", "0"]).unwrap();
         assert!(run(&crate::workspace::root(), &options, &mut out).unwrap());
         let out = String::from_utf8(out).unwrap();
-        let lines: Vec<&str> = out.lines().collect();
+        let lines = run_lines(&out);
         assert_eq!(
             lines[0],
             "fuzz-smoke: seed 0, 0 s per target, timeout 1000 ms, memory limit 2048 MB"
