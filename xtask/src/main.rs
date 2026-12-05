@@ -26,7 +26,8 @@
 //! # The parts
 //!
 //! - The commands, each in its own module:
-//!   - [`gate`]: `ci`, the full gate.
+//!   - [`gate`]: `ci`, the full gate. It also lists the project's own checks, so the gate and
+//!     each check's own command run the same function.
 //!   - [`deps`]: packages from outside the workspace match `xtask/deps-allowlist.txt`.
 //!   - [`layers`]: dependencies match the matrix in `docs/01-architecture.md`.
 //!   - [`unsafe_audit`]: no `unsafe` code, and every crate root forbids it.
@@ -106,7 +107,8 @@ fuzz-smoke options:
   --seed <n>          the seed that chooses the mutations (default 0)
   --timeout-ms <n>    an input that runs longer is a hang (default 1000)
   --max-rss-mb <n>    the limit on peak memory, checked on Linux only (default 2048)
-  --replay <file>     run only this saved input through --target
+  --replay <file>     run only this saved input through --target; a relative path
+                      that isn't found here is read from the workspace root
 
 Run the full gate as `cargo --locked xtask ci`.
 ";
@@ -156,16 +158,14 @@ fn run(mut args: Args, root: &Path, out: &mut dyn Write) -> Result<bool, Error> 
     };
     let passed = match command.as_str() {
         "ci" => gate::run_steps(gate::steps(root), out)?,
-        "deps" => report("deps", &deps::run(root), out)?,
-        "layers" => report("layers", &layers::run(root), out)?,
-        "unsafe-audit" => report("unsafe-audit", &unsafe_audit::run(root), out)?,
-        "headers" => report("headers", &headers::run(root), out)?,
-        "release-no-testing" => report("release-no-testing", &release_no_testing::run(root), out)?,
         "help" => {
             out.write_all(USAGE.as_bytes())?;
             true
         }
-        _ => return Err(Error::UnknownCommand { name: command }),
+        name => match gate::check(name) {
+            Some(check) => report(name, &check(root), out)?,
+            None => return Err(Error::UnknownCommand { name: command }),
+        },
     };
     Ok(passed)
 }
@@ -176,6 +176,7 @@ mod tests {
 
     use super::{USAGE, run};
     use crate::error::Error;
+    use crate::fixture::{self, FAILING_CHECKS};
     use crate::workspace;
 
     fn run_with(args: &[&str]) -> (Result<bool, Error>, String) {
@@ -208,6 +209,20 @@ mod tests {
         let (result, out) = run_with(&["headers"]);
         assert!(result.unwrap());
         assert_eq!(out, "headers: ok\n");
+    }
+
+    #[test]
+    fn runs_each_check_by_its_name() {
+        let dir = fixture::failing_checks();
+        for (name, problem) in FAILING_CHECKS {
+            let mut out = Vec::new();
+            let passed = run(Args::new([name]), dir.path(), &mut out).unwrap();
+            assert!(!passed, "{name}");
+            assert_eq!(
+                String::from_utf8(out).unwrap(),
+                format!("{problem}\n{name}: 1 problem\n")
+            );
+        }
     }
 
     #[test]

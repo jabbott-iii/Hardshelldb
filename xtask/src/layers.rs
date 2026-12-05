@@ -103,59 +103,20 @@ impl Matrix {
     ///
     /// # Errors
     ///
-    /// One problem for each line of the table that can't be read, or one for a missing heading
-    /// or table.
+    /// One problem, from [`find_table`], when the heading or the table is missing or its first
+    /// two lines are wrong. Otherwise one problem for each row that can't be read or that names
+    /// a package a second time.
     pub(crate) fn parse(text: &str) -> Result<Matrix, Vec<Problem>> {
         let lines: Vec<&str> = text.lines().collect();
-        let Some(heading) = lines.iter().position(|line| line.trim() == HEADING) else {
-            return Err(vec![Problem::in_file(
-                ARCHITECTURE,
-                format!("no `{HEADING}` heading"),
-            )]);
-        };
-        let heading_line = heading + 1;
-        let mut index = heading + 1;
-        while let Some(line) = lines.get(index) {
-            if line.starts_with('|') || line.starts_with('#') {
-                break;
-            }
-            index += 1;
-        }
-        if !lines.get(index).is_some_and(|line| line.starts_with('|')) {
-            return Err(vec![Problem::at_line(
-                ARCHITECTURE,
-                heading_line,
-                "no table under the heading",
-            )]);
-        }
-        if cells(lines[index]).as_deref() != Some(&COLUMNS[..]) {
-            return Err(vec![Problem::at_line(
-                ARCHITECTURE,
-                index + 1,
-                format!("the table's columns must be `{}`", COLUMNS.join(" | ")),
-            )]);
-        }
-        let separator = lines.get(index + 1).and_then(|line| cells(line));
-        let is_separator = separator.is_some_and(|cells| {
-            cells.len() == COLUMNS.len()
-                && cells
-                    .iter()
-                    .all(|cell| cell.contains('-') && cell.chars().all(|c| c == '-' || c == ':'))
-        });
-        if !is_separator {
-            return Err(vec![Problem::at_line(
-                ARCHITECTURE,
-                index + 2,
-                "expected the table's separator line after its header",
-            )]);
-        }
+        let (heading, header) = find_table(&lines).map_err(|problem| vec![problem])?;
         let mut rows: Vec<Row> = Vec::new();
         let mut problems = Vec::new();
-        for (offset, text) in lines[index + 2..].iter().enumerate() {
+        // The rows start after the header and its separator line, which `find_table` checked.
+        for (offset, text) in lines[header + 2..].iter().enumerate() {
             if !text.starts_with('|') {
                 break;
             }
-            let line = index + 3 + offset;
+            let line = header + 3 + offset;
             match parse_row(line, text) {
                 Ok(row) if rows.iter().any(|other| other.package == row.package) => {
                     problems.push(Problem::at_line(
@@ -169,7 +130,10 @@ impl Matrix {
             }
         }
         if problems.is_empty() {
-            Ok(Matrix { heading_line, rows })
+            Ok(Matrix {
+                heading_line: heading + 1,
+                rows,
+            })
         } else {
             Err(problems)
         }
@@ -193,6 +157,59 @@ impl Matrix {
             }),
         }
     }
+}
+
+/// Finds the table under the `### Dependency matrix` heading in `lines`, and checks its header
+/// and the separator line after it. Returns the indexes in `lines` of the heading and of the
+/// table's header, so the rows start two lines after the header.
+///
+/// # Errors
+///
+/// A problem when the heading or the table is missing, when the header doesn't name the
+/// expected columns, or when the separator line after it is missing or malformed.
+fn find_table(lines: &[&str]) -> Result<(usize, usize), Problem> {
+    let Some(heading) = lines.iter().position(|line| line.trim() == HEADING) else {
+        return Err(Problem::in_file(
+            ARCHITECTURE,
+            format!("no `{HEADING}` heading"),
+        ));
+    };
+    let mut index = heading + 1;
+    while let Some(line) = lines.get(index) {
+        if line.starts_with('|') || line.starts_with('#') {
+            break;
+        }
+        index += 1;
+    }
+    if !lines.get(index).is_some_and(|line| line.starts_with('|')) {
+        return Err(Problem::at_line(
+            ARCHITECTURE,
+            heading + 1,
+            "no table under the heading",
+        ));
+    }
+    if cells(lines[index]).as_deref() != Some(&COLUMNS[..]) {
+        return Err(Problem::at_line(
+            ARCHITECTURE,
+            index + 1,
+            format!("the table's columns must be `{}`", COLUMNS.join(" | ")),
+        ));
+    }
+    let separator = lines.get(index + 1).and_then(|line| cells(line));
+    let is_separator = separator.is_some_and(|cells| {
+        cells.len() == COLUMNS.len()
+            && cells
+                .iter()
+                .all(|cell| cell.contains('-') && cell.chars().all(|c| c == '-' || c == ':'))
+    });
+    if !is_separator {
+        return Err(Problem::at_line(
+            ARCHITECTURE,
+            index + 2,
+            "expected the table's separator line after its header",
+        ));
+    }
+    Ok((heading, index))
 }
 
 /// Splits a table line into its trimmed cells, or returns `None` if it doesn't start and end

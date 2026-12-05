@@ -111,6 +111,19 @@ than use the keyword. It fails on:
 - a workspace manifest without `unsafe_code = "forbid"` in `[workspace.lints.rust]`, or a member
   without `[lints] workspace = true`.
 
+A crate root that the lexer can't read is reported once, even when the walk of the workspace's files
+reads it too. The walk and `cargo metadata` can give one file different paths. The walk's paths
+start with the folder it was given, even when that folder's path goes through a symbolic link. The
+paths that `cargo metadata` lists start with the workspace root it reports. On Linux and macOS, that
+root has every symbolic link resolved, that is, replaced by the folder the link points to. A
+target's path can also leave its package's folder with `..`, as in `<root>/a/../shared/lib.rs`. On
+macOS, `/var` is a symbolic link to `/private/var`, so every folder under the default temporary
+folder has two paths. The check therefore compares canonical paths to find a crate root among the
+walk's files. A canonical path is the absolute path that `std::fs::canonicalize` returns, with every
+symbolic link, `.`, and `..` resolved. The check names each crate root relative to the root that
+`cargo metadata` reports. Named relative to the walk's folder, a crate root would climb out of that
+folder with `..` whenever the two roots differ.
+
 ## License headers: `headers` (M0.5)
 
 `cargo xtask headers` checks that every `.rs` file, every `Cargo.toml`, and every workflow in
@@ -176,7 +189,10 @@ here.
   `check`, `hang`, or `memory`, and `<crc>` is the input's CRC-32C in eight hex digits, so the
   same input always lands in the same file. Its problem line ends with the command that replays
   it: `cargo xtask fuzz-smoke --target <target> --replay <file>`, which runs that one input with
-  the same checks and saves nothing. After the bug is fixed, the input moves to
+  the same checks and saves nothing. The command names the file relative to the workspace root,
+  but `cargo xtask` runs in whatever folder it was started from. So `--replay` reads a relative
+  path from the current folder when it exists there, and otherwise under the workspace root,
+  and the report names the file as it was typed. After the bug is fixed, the input moves to
   `fuzz/corpus/<target>/`, so every later run checks it. `.gitattributes` marks everything under
   `fuzz/` as binary, so Git never changes a seed's line endings on Windows.
 - The inputs depend only on `--seed` (0 by default), the target's name, and the corpus, so a run
@@ -327,16 +343,32 @@ and the budgets; `subsystems/bench.md` specifies it.
   test needs no network; a path package outside the workspace; a file with `unsafe` in code beside
   one with it only in a comment and a raw string, a file the lexer can't read, a library root
   without its doc-test attribute, and a manifest without `[lints]`; missing and altered headers; and
-  a release build with the `testing` feature beside a `cfg!(test)`. The Git case and the other
-  registry and version cases of `deps` run on `cargo metadata` output written in the test. Each
-  check also runs on the real workspace, which must pass.
+  a release build with the `testing` feature beside a `cfg!(test)`. `unsafe-audit` and
+  `release-no-testing` each report a Rust file that isn't valid UTF-8. `unsafe-audit` reports
+  exactly once each crate root that the lexer can't read, whether or not the walk of the workspace
+  finds it. In another test, a member's `[lib] path` reaches such a crate root through `..`. The
+  walk finds the same file, and the test expects one problem. A third test expects a crate root that
+  isn't valid UTF-8 to be named relative to the workspace root, as `a/.gen/lib.rs`. Three more
+  tests, which run only on Unix, reach the workspace through a symbolic link of their own. On Linux,
+  the link gives the workspace two paths, as macOS does for every folder under its default temporary
+  folder. These tests check that each crate root the lexer can't read is still reported once. They
+  also check that a crate root and a member manifest that aren't valid UTF-8 are still named
+  relative to the workspace root. Named relative to the link, they would climb out of it with `..`.
+  Another test hands the check of crate roots a walked file that doesn't exist, and checks that the
+  other files still match. A real folder can't be made to fail partway through a listing, so a test
+  hands the walk's entry reader a failed entry and checks that the problem names the folder. The Git
+  case and the other registry and version cases of `deps` run on `cargo metadata` output written in
+  the test. Each check also runs on the real workspace, which must pass.
 - **Gate (M0.5).** Unit tests run the gate with stand-in steps, one of them failing, and check that
-  every step ran and that the gate failed (invariant 2). Tests in `xtask/tests/cli.rs` run the
-  built binary and check its exit statuses 0 and 2.
+  every step ran and that the gate failed (invariant 2). Two tests run every check on a fixture
+  workspace that has one problem planted for each check: one through each check's own command,
+  and one through the gate's steps. Each check must report exactly its own problem. Tests in
+  `xtask/tests/cli.rs` run the built binary and check its exit statuses 0 and 2.
 - **Lexer and JSON reader (M0.5).** Unit tests cover nested block comments, `r#"…"#` raw strings,
   byte and C strings, character literals, lifetimes such as `'unsafe_name`, and raw identifiers;
-  and, for JSON, every kind of value, escapes with surrogate pairs, each error with its byte offset,
-  and nesting at and past the limit. Property tests check that neither panics on random text.
+  and, for JSON, every kind of value, escapes with surrogate pairs, hex digits in either case and
+  the byte on each side of each range of them, each error with its byte offset, and nesting at
+  and past the limit. Property tests check that neither panics on random text.
 - **Fuzzer (M0.6).** `the_same_seed_and_corpus_give_the_same_inputs` generates 10,000 inputs
   twice from one seed and corpus and compares them (invariant 7); other tests check that another
   seed or target name gives other inputs, that the corpus comes first, and what each mutation
@@ -346,7 +378,10 @@ and the budgets; `subsystems/bench.md` specifies it.
   targets fail their check, hang until the test lets them go, and run while a 1 MB memory limit
   is checked, and each finding is saved and checked the same way. For the `varint` target,
   `varint_seeds_are_what_their_names_say` checks each seed against the decoder, and
-  `varint_passes_its_corpus_and_mutations` runs the corpus and 100,000 mutated inputs.
+  `varint_passes_its_corpus_and_mutations` runs the corpus and 100,000 mutated inputs. Replay
+  tests check that a relative path is read from the current folder first and under the
+  workspace root otherwise, and `fuzz_smoke_replays_a_workspace_path_from_another_folder` runs
+  the built binary in the `xtask` folder on a corpus file named from the workspace root.
 - **Documentation check (M0.9).** Fixture roadmaps, decision logs, and feature lists, each with one
   planted problem, give exactly that problem's line.
 - **Crash campaign (M2.6).** A test runs the campaign against a `FaultVfs` configured to report

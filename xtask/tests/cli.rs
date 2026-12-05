@@ -30,6 +30,14 @@ fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).expect("xtask prints UTF-8")
 }
 
+/// The line `fuzz-smoke` prints before its report on an OS where it can't check memory.
+const MEMORY_NOTE: &str = if cfg!(target_os = "linux") {
+    ""
+} else {
+    "fuzz-smoke: the memory limit isn't checked on this OS: peak memory is read from \
+     /proc/self/status, which only Linux has\n"
+};
+
 #[test]
 fn a_check_that_passes_exits_with_0() {
     let output = xtask(&["headers"]);
@@ -116,4 +124,22 @@ fn fuzz_smoke_rejects_an_unknown_target_with_2() {
         ),
         "{stderr}"
     );
+}
+
+// A finding's problem line names the saved input relative to the workspace root, and its
+// replay command must work from any folder that `cargo xtask` runs in.
+#[test]
+fn fuzz_smoke_replays_a_workspace_path_from_another_folder() {
+    let file = "fuzz/corpus/varint/overflow-1.bin";
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["fuzz-smoke", "--target", "varint", "--replay", file])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("the xtask binary runs");
+    assert_eq!(
+        text(output.stdout),
+        format!("varint: replaying {file}\n{MEMORY_NOTE}fuzz-smoke: ok\n")
+    );
+    assert_eq!(text(output.stderr), "");
+    assert_eq!(output.status.code(), Some(0));
 }

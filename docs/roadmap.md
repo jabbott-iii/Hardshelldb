@@ -298,10 +298,16 @@ locally and in CI on all six targets, before any engine code exists.
     (expect `headers` to cover `ci.yml`)
 
 - [ ] **M0.9 — xtask: documentation check**
-  - Note (from M0.5): add the `docs` step to `steps` in `xtask/src/gate.rs`, after
-    `release-no-testing`. `xtask/src/json.rs` reads JSON without comments, so strip the comments
-    from `features.jsonc` first. `problem::report` prints the problem lines and the summary line
-    that every check uses, and `xtask/src/fixture.rs` holds the temporary-folder helpers.
+  - Note (from M0.5, updated 2026-12-04): add `docs` as the last row of `CHECKS` in
+    `xtask/src/gate.rs`, after `release-no-testing`. The gate's steps and each check's own command
+    both read that list. Also add the command to `USAGE` in `xtask/src/main.rs`, and to the step
+    names that `the_gate_runs_its_steps_in_order` in `gate.rs` expects. Add a last row to
+    `FAILING_CHECKS` in `xtask/src/fixture.rs`, and plant in the workspace that `failing_checks`
+    writes the one problem that `docs` must find there. `each_check_step_runs_its_own_check` expects
+    each check in `CHECKS`, in order, to report exactly its row's problem and nothing else.
+    `xtask/src/json.rs` reads JSON without comments, so strip the comments from `features.jsonc`
+    first. `problem::report` prints the problem lines and the summary line that every check uses,
+    and `xtask/src/fixture.rs` holds the temporary-folder helpers.
   - Depends: M0.5
   - Do:
     - Build `docs` in `docs/subsystems/xtask.md`: the checks of step 6 of the

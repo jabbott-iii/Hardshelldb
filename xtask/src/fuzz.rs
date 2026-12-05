@@ -27,9 +27,9 @@ use std::io::{self, Write};
 use std::panic;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use hardshell_core::args::{Args, ArgsError};
@@ -166,7 +166,7 @@ pub(crate) fn run(root: &Path, options: &Options, out: &mut dyn Write) -> Result
             settings.time = Duration::from_secs(*secs);
             fuzz(root, &targets, settings, out)?
         }
-        Mode::Replay { target, file } => replay(find(target)?, file, settings, out)?,
+        Mode::Replay { target, file } => replay(root, find(target)?, file, settings, out)?,
     };
     Ok(passed)
 }
@@ -355,10 +355,14 @@ fn fuzz(
 /// Runs the input saved in `file` through `target`, as a fuzz run would, and writes the report
 /// to `out`. Returns whether the input ran without a finding. Nothing is saved.
 ///
+/// The report names `file` as it was given. [`replay_path`] says where a relative `file` is
+/// read from, given the workspace at `root`.
+///
 /// # Errors
 ///
 /// The error from `out` when writing fails.
 fn replay(
+    root: &Path,
     target: &'static Target,
     file: &Path,
     settings: Settings,
@@ -367,7 +371,7 @@ fn replay(
     let shown = file.to_string_lossy().into_owned();
     writeln!(out, "{}: replaying {shown}", target.name)?;
     note_memory_check(out)?;
-    let input = match fs::read(file) {
+    let input = match fs::read(replay_path(root, file)) {
         Ok(input) => input,
         Err(error) => {
             let problem = Problem::in_file(&shown, format!("can't read the file: {error}"));
@@ -387,6 +391,19 @@ fn replay(
         Err(problem) => vec![problem],
     };
     report("fuzz-smoke", &problems, out)
+}
+
+/// Where a replay reads `file`: from the current folder when the path exists there, and
+/// otherwise under the workspace at `root`. A finding's replay command names the saved input
+/// relative to the root, and `cargo xtask` runs in whatever folder it was started from, so the
+/// command must work from any folder. Joining an absolute path to `root` gives the absolute
+/// path back, so an absolute path is always read as given.
+fn replay_path(root: &Path, file: &Path) -> PathBuf {
+    if file.exists() {
+        file.to_path_buf()
+    } else {
+        root.join(file)
+    }
 }
 
 /// Says when this OS can't check the memory limit.
@@ -548,23 +565,13 @@ fn run_target(
     }
     let (sender, receiver) = mpsc::channel();
     let inputs = Inputs::new(target, corpus, settings.seed);
-    let worker = {
-        let shared = Arc::clone(&shared);
-        thread::Builder::new()
-            .name(format!("fuzz-{}", target.name))
-            .spawn(move || {
-                let report = work(target, inputs, settings.max_mutations, &shared);
-                // The receiver is gone only when the watching thread has given up on this one,
-                // and then nothing needs the report.
-                let _ = sender.send(report);
-            })
-            .map_err(|error| {
-                Problem::new(format!(
-                    "{}: can't start the fuzzing thread: {error}",
-                    target.name
-                ))
-            })?
-    };
+    let worker = spawn_worker(
+        target,
+        inputs,
+        settings.max_mutations,
+        Arc::clone(&shared),
+        sender,
+    )?;
     let started = Instant::now();
     let deadline = started.checked_add(settings.time);
     let tick = (settings.timeout / 10).clamp(Duration::from_millis(1), Duration::from_millis(100));
@@ -621,6 +628,35 @@ fn run_target(
             });
         }
     }
+}
+
+/// Starts the fuzzing thread, named `fuzz-<target>`, which runs [`work`] and sends what it
+/// reports to `sender`.
+///
+/// # Errors
+///
+/// A problem when the thread can't start.
+fn spawn_worker(
+    target: &'static Target,
+    inputs: Inputs,
+    max_mutations: u64,
+    shared: Arc<Shared>,
+    sender: Sender<Report>,
+) -> Result<JoinHandle<()>, Problem> {
+    thread::Builder::new()
+        .name(format!("fuzz-{}", target.name))
+        .spawn(move || {
+            let report = work(target, inputs, max_mutations, &shared);
+            // The receiver is gone only when the watching thread has given up on this one, and
+            // then nothing needs the report.
+            let _ = sender.send(report);
+        })
+        .map_err(|error| {
+            Problem::new(format!(
+                "{}: can't start the fuzzing thread: {error}",
+                target.name
+            ))
+        })
 }
 
 /// The problem when the fuzzer's own code panicked, outside a target.
@@ -876,9 +912,14 @@ mod tests {
         (passed, String::from_utf8(out).unwrap())
     }
 
-    fn run_replay(target: &'static Target, file: &Path, settings: Settings) -> (bool, String) {
+    fn run_replay(
+        root: &Path,
+        target: &'static Target,
+        file: &Path,
+        settings: Settings,
+    ) -> (bool, String) {
         let mut out = Vec::new();
-        let passed = replay(target, file, settings, &mut out).unwrap();
+        let passed = replay(root, target, file, settings, &mut out).unwrap();
         (passed, String::from_utf8(out).unwrap())
     }
 
@@ -939,7 +980,7 @@ mod tests {
         assert_eq!(lines[3], "fuzz-smoke: 1 problem");
 
         // Replaying the saved file reproduces the panic.
-        let (passed, out) = run_replay(&PLANTED, &path, settings(10, 0));
+        let (passed, out) = run_replay(dir.path(), &PLANTED, &path, settings(10, 0));
         assert!(!passed);
         let shown = path.to_string_lossy();
         assert_eq!(
@@ -1098,7 +1139,7 @@ mod tests {
         assert_eq!(input, b"STALL here");
 
         // Replaying the saved file hangs again.
-        let (passed, out) = run_replay(&STALLS, &path, settings);
+        let (passed, out) = run_replay(dir.path(), &STALLS, &path, settings);
         assert!(!passed);
         let shown = path.to_string_lossy();
         assert_eq!(
@@ -1228,7 +1269,7 @@ mod tests {
         let dir = TempDir::new("fuzz-replay-missing");
         let path = dir.path().join("missing.bin");
         let os_message = fs::read(&path).unwrap_err().to_string();
-        let (passed, out) = run_replay(&PLAIN, &path, settings(0, 0));
+        let (passed, out) = run_replay(dir.path(), &PLAIN, &path, settings(0, 0));
         assert!(!passed);
         let shown = path.to_string_lossy();
         assert_eq!(
@@ -1245,10 +1286,77 @@ mod tests {
         let dir = TempDir::new("fuzz-replay-fine");
         dir.write("input.bin", "FUZz");
         let path = dir.path().join("input.bin");
-        let (passed, out) = run_replay(&PLANTED, &path, settings(0, 0));
+        let (passed, out) = run_replay(dir.path(), &PLANTED, &path, settings(0, 0));
         assert!(passed);
         let shown = path.to_string_lossy();
         assert_eq!(out, format!("planted: replaying {shown}\nfuzz-smoke: ok\n"));
+    }
+
+    /// The line a replay prints before its report on an OS where it can't check memory.
+    const MEMORY_NOTE: &str = if cfg!(target_os = "linux") {
+        ""
+    } else {
+        "fuzz-smoke: the memory limit isn't checked on this OS: peak memory is read from \
+         /proc/self/status, which only Linux has\n"
+    };
+
+    /// Runs `fuzz-smoke --target varint --replay <file>` on the workspace at `root`.
+    fn replay_varint(root: &Path, file: &str) -> (bool, String) {
+        let options = options(&["--target", "varint", "--replay", file]).unwrap();
+        let mut out = Vec::new();
+        let passed = run(root, &options, &mut out).unwrap();
+        (passed, String::from_utf8(out).unwrap())
+    }
+
+    // The tests run in the `xtask` folder, which has no `fuzz/` folder of its own.
+    #[test]
+    fn replay_reads_a_relative_path_under_the_workspace_root() {
+        let dir = TempDir::new("fuzz-replay-root");
+        dir.write("fuzz/crashes/varint/input.bin", "\u{1}");
+        let (passed, out) = replay_varint(dir.path(), "fuzz/crashes/varint/input.bin");
+        assert_eq!(
+            out,
+            format!(
+                "varint: replaying fuzz/crashes/varint/input.bin\n{MEMORY_NOTE}fuzz-smoke: ok\n"
+            )
+        );
+        assert!(passed);
+    }
+
+    // The tests run in the `xtask` folder, so `Cargo.toml` names its manifest there, which
+    // `planted` accepts because it doesn't start with `FUZZ`. The same path under the
+    // workspace root holds an input that `planted` panics on.
+    #[test]
+    fn replay_reads_a_relative_path_from_the_current_folder_first() {
+        let dir = TempDir::new("fuzz-replay-here");
+        dir.write("Cargo.toml", "FUZZ");
+        let (passed, out) = run_replay(
+            dir.path(),
+            &PLANTED,
+            Path::new("Cargo.toml"),
+            settings(0, 0),
+        );
+        assert_eq!(
+            out,
+            format!("planted: replaying Cargo.toml\n{MEMORY_NOTE}fuzz-smoke: ok\n")
+        );
+        assert!(passed);
+    }
+
+    #[test]
+    fn replay_names_a_relative_path_found_in_neither_folder_as_given() {
+        let dir = TempDir::new("fuzz-replay-nowhere");
+        let file = "fuzz/crashes/varint/gone.bin";
+        let os_message = fs::read(dir.path().join(file)).unwrap_err().to_string();
+        let (passed, out) = replay_varint(dir.path(), file);
+        assert_eq!(
+            out,
+            format!(
+                "varint: replaying {file}\n{MEMORY_NOTE}{file}: can't read the file: \
+                 {os_message}\nfuzz-smoke: 1 problem\n"
+            )
+        );
+        assert!(!passed);
     }
 
     #[test]

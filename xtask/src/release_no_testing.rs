@@ -22,9 +22,9 @@
 
 use std::path::Path;
 
-use crate::lexer::{self, Token, TokenKind};
+use crate::lexer::{Token, TokenKind};
 use crate::problem::Problem;
-use crate::unsafe_audit::lex_problem;
+use crate::unsafe_audit::scan_files;
 use crate::{cargo, workspace};
 
 /// The packages that ship: the embedded library, the shell, and the server.
@@ -66,16 +66,7 @@ pub(crate) fn run(root: &Path) -> Vec<Problem> {
             return problems;
         }
     };
-    for path in &files {
-        let display = workspace::display(root, path);
-        match workspace::read(root, path) {
-            Ok(text) => match lexer::tokenize(&text) {
-                Ok(tokens) => problems.extend(scan(&display, &tokens)),
-                Err(error) => problems.push(lex_problem(&display, error)),
-            },
-            Err(problem) => problems.push(problem),
-        }
-    }
+    problems.extend(scan_files(root, &files, scan));
     problems
 }
 
@@ -276,6 +267,19 @@ mod tests {
                 "os/src/lib.rs:19: `cfg!` names `test`, which makes code behave differently \
                  under test",
             ]
+        );
+    }
+
+    #[test]
+    fn reports_a_rust_file_it_cannot_read() {
+        let dir = released_workspace("release-unreadable", "", "");
+        let path = dir.path().join("lite/src/latin1.rs");
+        std::fs::write(&path, b"// caf\xe9\n").unwrap();
+        let reason = std::fs::read_to_string(&path).unwrap_err().to_string();
+        let problems: Vec<String> = run(dir.path()).iter().map(ToString::to_string).collect();
+        assert_eq!(
+            problems,
+            [format!("lite/src/latin1.rs: can't read the file: {reason}")]
         );
     }
 }

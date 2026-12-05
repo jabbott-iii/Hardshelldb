@@ -15,7 +15,8 @@
 //! The files the checks read: finding the workspace root, listing its files, reading them, and
 //! naming them in problem lines.
 
-use std::fs;
+use std::fs::{self, DirEntry, FileType};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use crate::problem::Problem;
@@ -76,7 +77,8 @@ pub(crate) fn read(root: &Path, path: &Path) -> Result<String, Problem> {
 ///
 /// # Errors
 ///
-/// One problem for each folder that can't be listed and each symbolic link.
+/// One problem for each folder that can't be listed, each entry whose type can't be read, and
+/// each symbolic link.
 pub(crate) fn files(
     root: &Path,
     wanted: impl Fn(&str) -> bool,
@@ -96,25 +98,10 @@ pub(crate) fn files(
             }
         };
         for entry in entries {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    problems.push(Problem::in_file(
-                        &display(root, &folder),
-                        format!("can't list the folder: {error}"),
-                    ));
-                    continue;
-                }
-            };
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let kind = match entry.file_type() {
-                Ok(kind) => kind,
-                Err(error) => {
-                    problems.push(Problem::in_file(
-                        &display(root, &path),
-                        format!("can't read the file's type: {error}"),
-                    ));
+            let (path, name, kind) = match read_entry(root, &folder, entry) {
+                Ok(read) => read,
+                Err(problem) => {
+                    problems.push(problem);
                     continue;
                 }
             };
@@ -142,6 +129,34 @@ pub(crate) fn files(
     }
 }
 
+/// Reads the path, name, and type of one entry that listing `folder` returned.
+///
+/// # Errors
+///
+/// A problem naming `folder` when the listing failed at this entry, or naming the entry when its
+/// type can't be read.
+fn read_entry(
+    root: &Path,
+    folder: &Path,
+    entry: io::Result<DirEntry>,
+) -> Result<(PathBuf, String, FileType), Problem> {
+    let entry = entry.map_err(|error| {
+        Problem::in_file(
+            &display(root, folder),
+            format!("can't list the folder: {error}"),
+        )
+    })?;
+    let path = entry.path();
+    let name = entry.file_name().to_string_lossy().into_owned();
+    let kind = entry.file_type().map_err(|error| {
+        Problem::in_file(
+            &display(root, &path),
+            format!("can't read the file's type: {error}"),
+        )
+    })?;
+    Ok((path, name, kind))
+}
+
 /// Whether a file name is a Rust source file's.
 pub(crate) fn is_rust(name: &str) -> bool {
     name.ends_with(".rs")
@@ -149,9 +164,10 @@ pub(crate) fn is_rust(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
     use std::path::Path;
 
-    use super::{display, files, is_rust, read, root};
+    use super::{display, files, is_rust, read, read_entry, root};
     use crate::fixture::TempDir;
 
     #[test]
@@ -233,6 +249,20 @@ mod tests {
         assert_eq!(
             read(dir.path(), &path).unwrap_err().to_string(),
             format!("missing.rs: can't read the file: {os_message}")
+        );
+    }
+
+    // A listing that fails partway can't be set up on purpose, so this test hands `read_entry`
+    // the error directly.
+    #[test]
+    fn read_entry_names_the_folder_when_the_listing_fails() {
+        let dir = TempDir::new("entry");
+        let entry = Err(io::Error::other("the device went away"));
+        assert_eq!(
+            read_entry(dir.path(), &dir.path().join("src"), entry)
+                .unwrap_err()
+                .to_string(),
+            "src: can't list the folder: the device went away"
         );
     }
 }

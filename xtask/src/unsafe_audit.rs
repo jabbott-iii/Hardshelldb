@@ -19,8 +19,13 @@
 //! guard: it fails when a crate root loses its `#![forbid(unsafe_code)]`, when a manifest stops
 //! inheriting the workspace's lints, and when the word `unsafe` appears in code at all, found
 //! with the [`lexer`] so comments and strings that mention it don't count.
+//!
+//! The module also holds [`scan_files`], which reads each Rust file it is given, splits it into
+//! tokens, and hands the tokens to a check. `release-no-testing` uses it too, and both checks give
+//! it the files that [`workspace::files`] finds.
 
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::lexer::{self, Token};
@@ -44,22 +49,39 @@ pub(crate) fn run(root: &Path) -> Vec<Problem> {
         Ok(files) => files,
         Err(problems) => return problems,
     };
+    let mut problems = scan_files(root, &files, scan);
+    problems.extend(check_crate_roots(&metadata, &files));
+    problems.extend(check_manifests(root, &metadata));
+    problems
+}
+
+/// Checks the crate root of each target of each member with [`check_root`]. A crate root that
+/// can't be read is a problem. So is one that can't be split into tokens, unless it is one of
+/// `files`, the files the walk found, for which [`scan_files`] has already reported it.
+///
+/// The walk and `cargo metadata` can give one file different paths. The walk's paths start with
+/// the folder it was given, even when that folder's path goes through a symbolic link. The paths
+/// that `cargo metadata` lists start with the workspace root it reports. On Linux and macOS, that
+/// root has every symbolic link resolved, that is, replaced by the folder the link points to. A
+/// target's path can also leave its package's folder with `..`, as in `<root>/a/../lib.rs`.
+///
+/// So this function names each crate root relative to the root that `cargo metadata` reports.
+/// Named relative to the walk's folder, a crate root would climb out of it with `..` whenever the
+/// two roots differ. To find a crate root among `files`, it compares canonical paths: the
+/// absolute paths that [`fs::canonicalize`] returns, with every symbolic link, `.`, and `..`
+/// resolved.
+fn check_crate_roots(metadata: &Metadata, files: &[PathBuf]) -> Vec<Problem> {
+    // A walked file whose path can't be resolved is left out, so no crate root matches it. If it
+    // is a crate root that doesn't lex, its problem is then reported twice rather than missed.
+    let walked: BTreeSet<PathBuf> = files
+        .iter()
+        .filter_map(|file| fs::canonicalize(file).ok())
+        .collect();
     let mut problems = Vec::new();
-    for path in &files {
-        let display = workspace::display(root, path);
-        match workspace::read(root, path) {
-            Ok(text) => match lexer::tokenize(&text) {
-                Ok(tokens) => problems.extend(scan(&display, &tokens)),
-                Err(error) => problems.push(lex_problem(&display, error)),
-            },
-            Err(problem) => problems.push(problem),
-        }
-    }
-    let walked: BTreeSet<&PathBuf> = files.iter().collect();
     for package in metadata.members() {
         for target in &package.targets {
             let display = metadata.display(&target.src_path);
-            let text = match workspace::read(root, &target.src_path) {
+            let text = match metadata.read(&target.src_path) {
                 Ok(text) => text,
                 Err(problem) => {
                     problems.push(problem);
@@ -71,19 +93,27 @@ pub(crate) fn run(root: &Path) -> Vec<Problem> {
                     problems.extend(check_root(&display, &tokens, target.is_library()));
                 }
                 // The walk already reported a file it found that doesn't lex.
-                Err(_) if walked.contains(&target.src_path) => {}
+                Err(_)
+                    if fs::canonicalize(&target.src_path)
+                        .is_ok_and(|path| walked.contains(&path)) => {}
                 Err(error) => problems.push(lex_problem(&display, error)),
             }
         }
     }
-    let manifest = root.join("Cargo.toml");
-    match workspace::read(root, &manifest) {
+    problems
+}
+
+/// Checks the workspace's manifest with [`check_workspace_manifest`], then each member's with
+/// [`check_member_manifest`].
+fn check_manifests(root: &Path, metadata: &Metadata) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    match workspace::read(root, &root.join("Cargo.toml")) {
         Ok(text) => problems.extend(check_workspace_manifest(&text)),
         Err(problem) => problems.push(problem),
     }
     for package in metadata.members() {
         let display = metadata.display(&package.manifest_path);
-        match workspace::read(root, &package.manifest_path) {
+        match metadata.read(&package.manifest_path) {
             Ok(text) => problems.extend(check_member_manifest(&display, &text)),
             Err(problem) => problems.push(problem),
         }
@@ -91,8 +121,30 @@ pub(crate) fn run(root: &Path) -> Vec<Problem> {
     problems
 }
 
+/// Reads each file in `files` as Rust, splits it into tokens, and returns what `scan` reports
+/// for each file, in order. A file that can't be read, or can't be split into tokens, gives one
+/// problem in place of what `scan` would report.
+pub(crate) fn scan_files(
+    root: &Path,
+    files: &[PathBuf],
+    scan: impl Fn(&str, &[Token<'_>]) -> Vec<Problem>,
+) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    for path in files {
+        let display = workspace::display(root, path);
+        match workspace::read(root, path) {
+            Ok(text) => match lexer::tokenize(&text) {
+                Ok(tokens) => problems.extend(scan(&display, &tokens)),
+                Err(error) => problems.push(lex_problem(&display, error)),
+            },
+            Err(problem) => problems.push(problem),
+        }
+    }
+    problems
+}
+
 /// The problem for a file the lexer couldn't read.
-pub(crate) fn lex_problem(display: &str, error: lexer::LexError) -> Problem {
+fn lex_problem(display: &str, error: lexer::LexError) -> Problem {
     Problem::at_line(
         display,
         error.line,
@@ -254,9 +306,12 @@ pub(crate) fn check_member_manifest(display: &str, text: &str) -> Option<Problem
 
 #[cfg(test)]
 mod tests {
-    use super::{check_member_manifest, check_root, check_workspace_manifest, run, scan};
+    use super::{
+        check_crate_roots, check_member_manifest, check_root, check_workspace_manifest, run, scan,
+    };
     use crate::fixture::{self, GOOD_LIB, GOOD_MAIN, Member};
     use crate::lexer::tokenize;
+    use crate::metadata::Metadata;
     use crate::workspace;
 
     fn scanned(src: &str) -> Vec<String> {
@@ -453,6 +508,185 @@ mod tests {
                 "bad/Cargo.toml: no `[lints]` table with `workspace = true`, so the package \
                  doesn't inherit the workspace's lints",
             ]
+        );
+    }
+
+    #[test]
+    fn reports_a_rust_file_it_cannot_read() {
+        let dir = fixture::workspace(
+            "unsafe-unreadable",
+            &[Member {
+                dir: "a",
+                name: "a",
+                tables: "[lints]\nworkspace = true\n",
+                root: ("src/lib.rs", GOOD_LIB),
+            }],
+        );
+        let path = dir.path().join("a/src/latin1.rs");
+        std::fs::write(&path, b"// caf\xe9\n").unwrap();
+        let reason = std::fs::read_to_string(&path).unwrap_err().to_string();
+        let problems: Vec<String> = run(dir.path()).iter().map(ToString::to_string).collect();
+        assert_eq!(
+            problems,
+            [format!("a/src/latin1.rs: can't read the file: {reason}")]
+        );
+    }
+
+    /// Two members whose crate roots the lexer can't read. `a`'s is in a hidden folder, which
+    /// the walk over the workspace's files skips, so only the check of crate roots reports it.
+    /// The walk reads and reports `b`'s, so the check of crate roots must not report it again.
+    const UNLEXABLE_ROOTS: [Member<'static>; 2] = [
+        Member {
+            dir: "a",
+            name: "a",
+            tables: "[lints]\nworkspace = true\n\n[lib]\npath = \".gen/lib.rs\"\n",
+            root: (".gen/lib.rs", "/* open\n"),
+        },
+        Member {
+            dir: "b",
+            name: "b",
+            tables: "[lints]\nworkspace = true\n",
+            root: ("src/lib.rs", "/* open\n"),
+        },
+    ];
+
+    /// The problems with [`UNLEXABLE_ROOTS`], each reported once.
+    const UNLEXABLE_PROBLEMS: [&str; 2] = [
+        "b/src/lib.rs:15: can't read the file as Rust: unterminated block comment",
+        "a/.gen/lib.rs:15: can't read the file as Rust: unterminated block comment",
+    ];
+
+    #[test]
+    fn reports_each_crate_root_that_does_not_lex_once() {
+        let dir = fixture::workspace("unsafe-roots", &UNLEXABLE_ROOTS);
+        let problems: Vec<String> = run(dir.path()).iter().map(ToString::to_string).collect();
+        assert_eq!(problems, UNLEXABLE_PROBLEMS);
+    }
+
+    #[test]
+    fn reports_a_crate_root_named_through_a_parent_folder_once() {
+        let dir = fixture::workspace(
+            "unsafe-roots-parent",
+            &[Member {
+                dir: "a",
+                name: "a",
+                tables: "[lints]\nworkspace = true\n\n[lib]\npath = \"../shared/lib.rs\"\n",
+                root: ("../shared/lib.rs", "/* open\n"),
+            }],
+        );
+        let problems: Vec<String> = run(dir.path()).iter().map(ToString::to_string).collect();
+        assert_eq!(
+            problems,
+            ["shared/lib.rs:15: can't read the file as Rust: unterminated block comment"]
+        );
+    }
+
+    #[test]
+    fn names_a_crate_root_it_cannot_read_relative_to_the_workspace() {
+        let dir = fixture::workspace(
+            "unsafe-unreadable-root",
+            &[Member {
+                dir: "a",
+                name: "a",
+                tables: "[lints]\nworkspace = true\n\n[lib]\npath = \".gen/lib.rs\"\n",
+                root: (".gen/lib.rs", ""),
+            }],
+        );
+        let path = dir.path().join("a/.gen/lib.rs");
+        std::fs::write(&path, b"// caf\xe9\n").unwrap();
+        let reason = std::fs::read_to_string(&path).unwrap_err().to_string();
+        let problems: Vec<String> = run(dir.path()).iter().map(ToString::to_string).collect();
+        assert_eq!(
+            problems,
+            [format!("a/.gen/lib.rs: can't read the file: {reason}")]
+        );
+    }
+
+    #[test]
+    fn ignores_a_walked_file_whose_path_does_not_resolve() {
+        let dir = fixture::workspace("unsafe-roots-missing", &UNLEXABLE_ROOTS);
+        let metadata = Metadata::load(dir.path()).unwrap();
+        let files = [
+            dir.path().join("b/src/gone.rs"),
+            dir.path().join("b/src/lib.rs"),
+        ];
+        let problems: Vec<String> = check_crate_roots(&metadata, &files)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(problems, [UNLEXABLE_PROBLEMS[1]]);
+    }
+
+    // `cargo metadata` runs in the workspace's folder and names files by that folder's path, with
+    // every symbolic link resolved. The walk keeps the path it was given. On macOS the two paths
+    // differ for every folder under the default temporary folder, because `/var` is a symbolic
+    // link to `/private/var`. The next two tests reach the workspace through a link of their own,
+    // so the two paths differ on any Unix.
+    #[cfg(unix)]
+    #[test]
+    fn reports_each_crate_root_that_does_not_lex_once_through_a_linked_root() {
+        let dir = fixture::TempDir::new("unsafe-roots-link");
+        let real = fixture::workspace_in(&dir, "real", &UNLEXABLE_ROOTS);
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let problems: Vec<String> = run(&link).iter().map(ToString::to_string).collect();
+        assert_eq!(problems, UNLEXABLE_PROBLEMS);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn names_an_unreadable_crate_root_relative_to_a_linked_root() {
+        let dir = fixture::TempDir::new("unsafe-unreadable-root-link");
+        let real = fixture::workspace_in(
+            &dir,
+            "real",
+            &[Member {
+                dir: "a",
+                name: "a",
+                tables: "[lints]\nworkspace = true\n\n[lib]\npath = \".gen/lib.rs\"\n",
+                root: (".gen/lib.rs", ""),
+            }],
+        );
+        let path = real.join("a/.gen/lib.rs");
+        std::fs::write(&path, b"// caf\xe9\n").unwrap();
+        let reason = std::fs::read_to_string(&path).unwrap_err().to_string();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let problems: Vec<String> = run(&link).iter().map(ToString::to_string).collect();
+        assert_eq!(
+            problems,
+            [format!("a/.gen/lib.rs: can't read the file: {reason}")]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn names_a_member_manifest_it_cannot_read_relative_to_a_linked_root() {
+        let dir = fixture::TempDir::new("unsafe-unreadable-manifest-link");
+        let real = fixture::workspace_in(
+            &dir,
+            "real",
+            &[Member {
+                dir: "a",
+                name: "a",
+                tables: "[lints]\nworkspace = true\n",
+                root: ("src/lib.rs", GOOD_LIB),
+            }],
+        );
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        // `cargo metadata` can't load a manifest that isn't UTF-8, so this spoils it afterward.
+        let metadata = Metadata::load(&link).unwrap();
+        let path = real.join("a/Cargo.toml");
+        std::fs::write(&path, b"# caf\xe9\n").unwrap();
+        let reason = std::fs::read_to_string(&path).unwrap_err().to_string();
+        let problems: Vec<String> = super::check_manifests(&link, &metadata)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(
+            problems,
+            [format!("a/Cargo.toml: can't read the file: {reason}")]
         );
     }
 }

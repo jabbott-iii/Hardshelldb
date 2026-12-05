@@ -180,6 +180,17 @@ impl Metadata {
     pub(crate) fn display(&self, path: &Path) -> String {
         workspace::display(&self.root, path)
     }
+
+    /// Reads a file that `cargo metadata` names, such as a manifest or a crate root, as UTF-8
+    /// text.
+    ///
+    /// # Errors
+    ///
+    /// A problem naming the file as [`Metadata::display`] does, when it can't be read or isn't
+    /// UTF-8.
+    pub(crate) fn read(&self, path: &Path) -> Result<String, Problem> {
+        workspace::read(&self.root, path)
+    }
 }
 
 fn field<'a>(value: &'a Json, key: &str, owner: &str) -> Result<&'a Json, String> {

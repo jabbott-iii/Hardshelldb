@@ -344,13 +344,14 @@ impl Parser<'_> {
     fn hex4(&mut self) -> Result<u32, JsonError> {
         let mut value = 0;
         for _ in 0..4 {
-            let digit = match self.peek() {
-                Some(byte @ b'0'..=b'9') => byte - b'0',
-                Some(byte @ b'a'..=b'f') => byte - b'a' + 10,
-                Some(byte @ b'A'..=b'F') => byte - b'A' + 10,
-                _ => return Err(self.error("expected four hex digits in a `\\u` escape")),
-            };
-            value = value * 16 + u32::from(digit);
+            // `char::from` turns the byte into the character with the same code point, from
+            // U+0000 to U+00FF, and `to_digit` accepts only ASCII digits and letters, so a byte
+            // of a character outside ASCII is never a digit.
+            let digit = self
+                .peek()
+                .and_then(|byte| char::from(byte).to_digit(16))
+                .ok_or_else(|| self.error("expected four hex digits in a `\\u` escape"))?;
+            value = value * 16 + digit;
             self.pos += 1;
         }
         Ok(value)
@@ -412,6 +413,36 @@ mod tests {
             value,
             Json::String("\"\\/\u{8}\u{c}\n\r\té€😀 é".to_owned())
         );
+    }
+
+    #[test]
+    fn reads_hex_digits_in_either_case() {
+        assert_eq!(
+            parse(r#""\u09af\u0AF0""#).unwrap(),
+            Json::String("\u{9af}\u{af0}".to_owned())
+        );
+    }
+
+    #[test]
+    fn rejects_a_unicode_escape_without_four_hex_digits() {
+        // The byte on each side of each range of hex digits (`/` and `:`, `@` and `G`, and
+        // `` ` `` and `g`), a byte of a character outside ASCII, and the end of the input.
+        for text in [
+            r#""\u12/4""#,
+            r#""\u12:4""#,
+            r#""\u12@4""#,
+            r#""\u12G4""#,
+            r#""\u12`4""#,
+            r#""\u12g4""#,
+            "\"\\u12é4\"",
+            "\"\\u12",
+        ] {
+            assert_eq!(
+                error(text),
+                (5, "expected four hex digits in a `\\u` escape"),
+                "{text}"
+            );
+        }
     }
 
     #[test]

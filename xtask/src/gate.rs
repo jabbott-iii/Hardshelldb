@@ -17,14 +17,40 @@
 //! The gate runs rustfmt, Clippy, the tests, and the API docs through `cargo`, then each of the
 //! project's own checks in this process. It runs every step even after one fails, so one run
 //! shows every problem, and it ends with a table of each step's result and time.
+//!
+//! [`CHECKS`] lists the project's own checks once. The gate's steps and each check's own command
+//! both read that list, through [`steps`] and [`check`].
 
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use crate::problem::report;
+use crate::problem::{Problem, report};
 use crate::{cargo, deps, headers, layers, release_no_testing, unsafe_audit};
+
+/// Runs one of the project's own checks on the workspace at the root it is given, and returns
+/// what the check found wrong.
+type Check = fn(&Path) -> Vec<Problem>;
+
+/// The project's own checks, each with the command that runs it alone, in the order the gate
+/// runs them.
+const CHECKS: &[(&str, Check)] = &[
+    ("deps", deps::run),
+    ("layers", layers::run),
+    ("unsafe-audit", unsafe_audit::run),
+    ("headers", headers::run),
+    ("release-no-testing", release_no_testing::run),
+];
+
+/// Returns the check in [`CHECKS`] that the command `name` runs, or `None` when no check has
+/// that name.
+pub(crate) fn check(name: &str) -> Option<Check> {
+    CHECKS
+        .iter()
+        .find(|&&(command, _)| command == name)
+        .map(|&(_, run)| run)
+}
 
 /// `cargo fmt` reads no lock file and takes no `--locked`.
 pub(crate) const FMT: &[&str] = &["fmt", "--all", "--check"];
@@ -65,27 +91,26 @@ impl<'a> Step<'a> {
     }
 }
 
-/// The steps of the full gate for the workspace at `root`, in order.
+/// The steps of the full gate for the workspace at `root`, in order: the `cargo` steps, then
+/// each of [`CHECKS`].
 pub(crate) fn steps(root: &Path) -> Vec<Step<'_>> {
-    vec![
+    let mut steps = vec![
         cargo_step(root, "fmt", FMT, &[]),
         cargo_step(root, "clippy", CLIPPY, &[]),
         cargo_step(root, "test", TEST, &[]),
         cargo_step(root, "doc", DOC, DOC_ENV),
-        Step::new("deps", move |out| report("deps", &deps::run(root), out)),
-        Step::new("layers", move |out| {
-            report("layers", &layers::run(root), out)
-        }),
-        Step::new("unsafe-audit", move |out| {
-            report("unsafe-audit", &unsafe_audit::run(root), out)
-        }),
-        Step::new("headers", move |out| {
-            report("headers", &headers::run(root), out)
-        }),
-        Step::new("release-no-testing", move |out| {
-            report("release-no-testing", &release_no_testing::run(root), out)
-        }),
-    ]
+    ];
+    steps.extend(
+        CHECKS
+            .iter()
+            .map(|&(name, check)| check_step(root, name, check)),
+    );
+    steps
+}
+
+/// A step that runs one of the project's own checks and reports what it found.
+fn check_step<'a>(root: &'a Path, name: &'static str, check: Check) -> Step<'a> {
+    Step::new(name, move |out| report(name, &check(root), out))
 }
 
 /// A step that runs `cargo` with `args` and `env`, with its output going straight to the
@@ -170,6 +195,7 @@ mod tests {
 
     use super::{CLIPPY, DOC, FMT, Step, TEST, run_cargo, run_steps, steps, table};
     use crate::cargo::{self, METADATA};
+    use crate::fixture::{self, FAILING_CHECKS};
     use crate::release_no_testing::tree_args;
     use crate::workspace;
 
@@ -191,6 +217,35 @@ mod tests {
                 "release-no-testing",
             ]
         );
+    }
+
+    #[test]
+    fn each_check_step_runs_its_own_check() {
+        let dir = fixture::failing_checks();
+        let checks: Vec<Step<'_>> = steps(dir.path())
+            .into_iter()
+            .filter(|step| !["fmt", "clippy", "test", "doc"].contains(&step.name))
+            .collect();
+        let mut out = Vec::new();
+        assert!(!run_steps(checks, &mut out).unwrap());
+        let out = String::from_utf8(out).unwrap();
+        let (log, table) = out.split_once("\nstep ").unwrap();
+        let expected: String = FAILING_CHECKS
+            .iter()
+            .map(|(name, problem)| format!("==> {name}\n{problem}\n{name}: 1 problem\n"))
+            .collect();
+        assert_eq!(log, expected);
+        // The table's first line is its header, and each line after it names a step and its
+        // result before the time, which changes from run to run.
+        let results: Vec<(&str, &str)> = table
+            .lines()
+            .skip(1)
+            .map(|line| {
+                let mut columns = line.split_whitespace();
+                (columns.next().unwrap(), columns.next().unwrap())
+            })
+            .collect();
+        assert_eq!(results, FAILING_CHECKS.map(|(name, _)| (name, "FAILED")));
     }
 
     #[test]

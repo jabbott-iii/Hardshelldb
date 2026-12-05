@@ -160,3 +160,66 @@ pub(crate) fn lock(root: &Path) {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Writes a workspace where each of the project's own checks finds one problem that no other
+/// check reports, so a test can tell which check ran. [`FAILING_CHECKS`] lists each check with
+/// its problem.
+pub(crate) fn failing_checks() -> TempDir {
+    let lints = "[lints]\nworkspace = true\n";
+    let dir = workspace(
+        "failing-checks",
+        &[
+            Member {
+                dir: "lite",
+                name: "hardshellite",
+                tables: lints,
+                root: ("src/lib.rs", GOOD_LIB),
+            },
+            Member {
+                dir: "shell",
+                name: "hardshell",
+                tables: lints,
+                root: ("src/main.rs", GOOD_MAIN),
+            },
+            Member {
+                dir: "server",
+                name: "hardshelldb",
+                tables: lints,
+                root: ("src/main.rs", GOOD_MAIN),
+            },
+        ],
+    );
+    dir.write("xtask/deps-allowlist.txt", "nothing-here\n");
+    dir.write("docs/01-architecture.md", "# Architecture\n");
+    dir.write(
+        "lite/src/odd.rs",
+        "fn f() -> bool {\n    unsafe { cfg!(test) }\n}\n",
+    );
+    dir
+}
+
+/// Each of the project's own checks, by its command, with the one problem it finds in the
+/// workspace that [`failing_checks`] writes.
+pub(crate) const FAILING_CHECKS: [(&str, &str); 5] = [
+    (
+        "deps",
+        "xtask/deps-allowlist.txt:1: expected `<name> <version requirement> <source>`",
+    ),
+    (
+        "layers",
+        "docs/01-architecture.md: no `### Dependency matrix` heading",
+    ),
+    (
+        "unsafe-audit",
+        "lite/src/odd.rs:2: `unsafe` outside a comment or a literal",
+    ),
+    (
+        "headers",
+        "lite/src/odd.rs:1: the license header (ADR-0020) needs \
+         `// Copyright <year> Joseph Anthony Abbott III` here, but found `fn f() -> bool {`",
+    ),
+    (
+        "release-no-testing",
+        "lite/src/odd.rs:2: `cfg!` names `test`, which makes code behave differently under test",
+    ),
+];
