@@ -4,8 +4,8 @@
 depend on nothing but `std` and `nadir-core`. It holds the error conventions and SQLSTATE codes
 (M0.2), the CRC-32C checksum and variable-length integers (M0.3), and the logging hook that
 library crates report through, with thin wrappers over `nadir-core` for random numbers, property
-tests, and argument parsing (M0.4). A wrapper for UTC timestamps comes with its first user, and
-a CSV codec in M8.1. Its checksum and varint decoder never panic on input, and their formats
+tests, and argument parsing (M0.4), and a wrapper for UTC dates (M0.7). A CSV codec comes in
+M8.1. Its checksum and varint decoder never panic on input, and their formats
 never change once a file uses them. The logging hook lets library crates report diagnostics
 without printing. ADR-0004 (first-party dependencies only, with `nadir-core` 0.4 behind wrapper
 modules) and ADR-0006 (safety over speed, including keyed hashing of user data) shaped it, and
@@ -260,9 +260,9 @@ workspace never names a `nadir-core` type.
 | `rng` | `nadir_core::Pcg32` | Seeded random numbers that are the same on every OS: workloads, fault schedules, fuzzing, and test data. Never for secrets or keys | M0.4 |
 | `testing` | `nadir_core::testing::check` and `check_sized` | Property tests: run a check on many generated inputs and report the seed of a failure, so it can be replayed | M0.4 |
 | `args` | `nadir_core::cli::Args` | Argument parsing in `hardshell`, `hardshelldb`, and `xtask` | M0.4 |
-| `time` | `nadir_core::civil::DateTime` | UTC timestamps, such as in the names of backup files. SQL dates and times are separate, in `hardshell-types` | Its first user |
+| `time` | `nadir_core::civil::DateTime` | UTC dates, such as the day a benchmark baseline was saved. SQL dates and times are separate, in `hardshell-types` | M0.7 |
 
-Built in M0.4 as sketched here, except `time`; the API reference generated from the code is
+Built in M0.4 as sketched here, and `time` in M0.7; the API reference generated from the code is
 authoritative.
 
 ```rust
@@ -307,6 +307,16 @@ pub mod args {
         Unexpected { argument: String },
     }
 }
+
+pub mod time {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct UtcDateTime(/* nadir_core::civil::DateTime */);
+    impl UtcDateTime {
+        pub fn now() -> Self;
+        pub fn from_unix_seconds(seconds: i64) -> Self;
+        pub fn date(self) -> String; // `2026-12-10`
+    }
+}
 ```
 
 The code settled these details:
@@ -326,9 +336,10 @@ The code settled these details:
   match `nadir-core`'s: ``option `--secs` needs a value``, ``invalid value `soon` for option
   `--secs` ``, and ``unexpected argument `--frobnicate` ``. It is `#[non_exhaustive]` because a
   later `nadir-core` may report more kinds of error.
-- **`time` isn't built yet.** No code needs it: `nadir-core`'s logger stamps its own lines, and
-  fuzz crashes are named by a hash (`subsystems/xtask.md`). The user chose on 2026-12-04 to
-  build it with its first user, such as the names of backup files.
+- **`time` came with its first user**, as the user chose on 2026-12-04: the header of a
+  benchmark baseline file, which records the day it was saved (M0.7, `subsystems/bench.md`).
+  It holds only what that user needs. A `UtcDateTime` has no time zone and no leap seconds,
+  as in Unix time, and `date` prints the year in at least four digits.
 
 A property test prints a report when it fails: the property's name, the case, the seed, the
 input, and the reason, ending with the command that replays it:
@@ -418,3 +429,7 @@ source, joins with that source into one line, and reports its code directly and 
 
 `args::tests` check each form of argument, each error with its message and code, and that
 `from_env` leaves out the program's name (M0.4).
+
+`time::tests` check the date at the Unix epoch and one second before it, at a leap day, on a day
+in 2026, and on the first day of year 1 (the last three computed with Python's `datetime`), that
+values sort in time order, and that `now` reads the system clock (M0.7).

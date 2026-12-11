@@ -57,6 +57,8 @@ pub(crate) enum Error {
         /// The option, such as `--secs`.
         option: &'static str,
     },
+    /// The current folder couldn't be read, to make a relative `--data-dir` absolute.
+    CurrentDir(io::Error),
     /// Writing the report failed, for example because standard output was closed.
     Output(io::Error),
 }
@@ -72,7 +74,7 @@ impl Error {
             | Error::UnknownTarget { .. }
             | Error::ReplayNeedsTarget
             | Error::NotWithReplay { .. } => true,
-            Error::Output(_) => false,
+            Error::CurrentDir(_) | Error::Output(_) => false,
         }
     }
 }
@@ -106,6 +108,7 @@ impl fmt::Display for Error {
             }
             Error::ReplayNeedsTarget => f.write_str("`--replay` needs `--target`"),
             Error::NotWithReplay { option } => write!(f, "`{option}` doesn't apply to `--replay`"),
+            Error::CurrentDir(_) => f.write_str("failed to read the current folder"),
             Error::Output(_) => f.write_str("failed to write the report"),
         }
     }
@@ -115,7 +118,7 @@ impl StdError for Error {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             Error::Args(error) => Some(error),
-            Error::Output(error) => Some(error),
+            Error::CurrentDir(error) | Error::Output(error) => Some(error),
             Error::MissingCommand
             | Error::UnknownCommand { .. }
             | Error::ExtraArgument { .. }
@@ -136,7 +139,7 @@ impl SqlError for Error {
             | Error::UnknownTarget { .. }
             | Error::ReplayNeedsTarget
             | Error::NotWithReplay { .. } => SqlState::INVALID_PARAMETER_VALUE,
-            Error::Output(_) => SqlState::IO_ERROR,
+            Error::CurrentDir(_) | Error::Output(_) => SqlState::IO_ERROR,
         }
     }
 }
@@ -211,6 +214,17 @@ mod tests {
             assert!(error.is_usage());
         }
         assert!(args_error().is_usage());
+    }
+
+    #[test]
+    fn current_dir_error_reports_io_error() {
+        let error = Error::CurrentDir(io::Error::from(io::ErrorKind::NotFound));
+        assert_eq!(
+            chain(&error),
+            "failed to read the current folder: entity not found"
+        );
+        assert_eq!(error.sqlstate(), SqlState::IO_ERROR);
+        assert!(!error.is_usage());
     }
 
     #[test]

@@ -30,12 +30,12 @@ overflow checks and debug assertions still on, so they catch bugs while it runs.
 command that `xtask` runs gets `--locked`, so a stale `Cargo.lock` fails instead of being
 rewritten. The one exception is `cargo fmt`, which reads no lock file and rejects the flag.
 
-M0.5 built the gate and the five checks below as this document describes them, and M0.6 built the
-fuzzer. `xtask` reads its command line with `hardshell_core::args` (`subsystems/core.md`), so its
-build holds `hardshell-core` and, through it, `nadir-core` 0.4, and nothing else. Each command
-prints its problems on standard output and exits with status 0 when it finds none and 1 when it
-finds any. When the command line is wrong, it prints the error and the usage on standard error and
-exits with status 2. `cargo xtask help` lists the commands.
+M0.5 built the gate and the five checks below as this document describes them, M0.6 built the
+fuzzer, and M0.7 built `bench`. `xtask` reads its command line with `hardshell_core::args`
+(`subsystems/core.md`), so its build holds `hardshell-core` and, through it, `nadir-core` 0.4, and
+nothing else. Each command prints its problems on standard output and exits with status 0 when it
+finds none and 1 when it finds any. When the command line is wrong, it prints the error and the
+usage on standard error and exits with status 2. `cargo xtask help` lists the commands.
 
 ## The full gate: `ci` (M0.5)
 
@@ -312,7 +312,30 @@ findings. The 1.0 gate requires a clean 24-hour run.
 ## Benchmarks: `bench` (M0.7)
 
 `cargo xtask bench [filter]` runs the benchmarks in `hardshell-bench` against the stored baseline
-and the budgets; `subsystems/bench.md` specifies it.
+and the budgets; `subsystems/bench.md` specifies the runner, its options, and its report. No package
+may depend on `hardshell-bench`, so `xtask` doesn't call it: it runs
+
+```bash
+cargo bench --locked --package hardshell-bench --bench main --target-dir target/bench \
+  -- <options> [filter]
+```
+
+which builds the runner in Cargo's `bench` profile and passes it the options. The build adds
+`-C llvm-args=-align-loops=64` to rustc's flags, so every loop starts on a 64-byte boundary and a
+change elsewhere in the code can't move a benchmark's tight loop ("The harness" in
+`subsystems/bench.md` says why). `xtask` adds the flag to the variable Cargo would read: to
+`CARGO_ENCODED_RUSTFLAGS` when it is set, and otherwise to `RUSTFLAGS`, which then replaces any
+`rustflags` in Cargo's config files; the workspace's `.cargo/config.toml` sets none. The build goes
+to `target/bench` because Cargo rebuilds everything when rustc's flags change, and a folder of its
+own keeps the gate's builds in `target/` as they are. `xtask` reads the
+options first, so an unknown option, a missing value, or a second filter fails before the slow
+optimized build; the runner rejects the rest, such as `--smoke` with `--save-baseline`. It takes
+`--save-baseline`, `--smoke`, `--machine`, and `--data-dir <dir>`, and makes a relative
+`--data-dir` absolute, because Cargo runs the runner in `bench/` rather than in the folder where
+the command was typed. The filter goes in as a plain argument, because Cargo adds `--bench` after
+the arguments it passes on. The runner's report goes straight to the terminal. When the build or
+the runner fails, `xtask bench` prints the `cargo` command and its exit status, and exits with
+status 1.
 
 ## Invariants
 

@@ -16,12 +16,13 @@
 //! codes (PostgreSQL's five-character error codes) and the trait every error in the workspace
 //! implements to report one, the CRC-32C checksum that guards pages on disk, the
 //! variable-length integers that pages use for lengths and counts, the logging hook that library
-//! crates report through, and seeded random numbers, property tests, and argument parsing.
+//! crates report through, seeded random numbers, property tests, argument parsing, and UTC
+//! dates.
 //!
 //! It is layer 0 of the workspace: it depends on nothing but `std` and `nadir-core`, and every
 //! other crate may depend on it. `nadir-core` appears only here, behind the modules [`rng`],
-//! [`testing`], [`args`], and [`log`], so the rest of the workspace never names one of its
-//! types. Applications don't use this crate directly; they reach its types through
+//! [`testing`], [`args`], [`log`], and [`time`], so the rest of the workspace never names one of
+//! its types. Applications don't use this crate directly; they reach its types through
 //! `hardshellite`, the embedded library. The design is in `docs/subsystems/core.md` in the
 //! hardshellDB repository.
 //!
@@ -45,6 +46,7 @@
 //!   - [`testing::check`]: property tests that report the seed of a failure, so it can be
 //!     replayed.
 //!   - [`args::Args`]: command-line parsing for the shell, the server, and `xtask`.
+//!   - [`time::UtcDateTime`]: the UTC date, such as the day a benchmark baseline was saved.
 //!
 //! # Example
 //!
@@ -83,6 +85,7 @@ pub mod log;
 pub mod rng;
 mod sqlstate;
 pub mod testing;
+pub mod time;
 pub mod varint;
 
 pub use crc32c::{Crc32c, crc32c};

@@ -134,7 +134,11 @@ fn cargo_step<'a>(
 /// # Errors
 ///
 /// The error from `out` when writing fails.
-fn run_cargo(command: &mut Command, args: &[&str], out: &mut dyn Write) -> io::Result<bool> {
+pub(crate) fn run_cargo(
+    command: &mut Command,
+    args: &[&str],
+    out: &mut dyn Write,
+) -> io::Result<bool> {
     // `cargo` writes to the terminal itself, so what this process buffered goes first.
     out.flush()?;
     match command.status() {

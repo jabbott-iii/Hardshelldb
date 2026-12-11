@@ -5,7 +5,7 @@ codes (PostgreSQL's five-character error codes) and the trait that every
 hardshellDB error implements to report one, the CRC-32C checksum,
 variable-length integers, a logging hook that stays silent until an
 application installs a sink, and seeded random numbers, property tests,
-and argument parsing built on
+argument parsing, and UTC dates built on
 [`nadir-core`](https://crates.io/crates/nadir-core).
 
 It is part of [hardshellDB](https://github.com/jabbott-iii/hardshellDB), a
@@ -23,9 +23,9 @@ at a time, and this crate is at the start of that plan:
 - **Built:** `SqlState`, with a constant for each SQLSTATE code that
   hardshellDB reports, and the `SqlError` trait (task M0.2); the CRC-32C
   checksum and variable-length integers (M0.3); the logging hook, and the
-  `rng`, `testing`, and `args` modules over `nadir-core` (M0.4).
-- **Planned:** a wrapper for UTC timestamps, with its first user, and a
-  CSV reader and writer (M8.1).
+  `rng`, `testing`, and `args` modules over `nadir-core` (M0.4); and the
+  `time` module for UTC dates (M0.7).
+- **Planned:** a CSV reader and writer (M8.1).
 
 Until 1.0, any release may change the API.
 

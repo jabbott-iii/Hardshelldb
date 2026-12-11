@@ -9,6 +9,9 @@ version = "0.1.0"
 [[package]]
 name = "hardshell-bench"
 version = "0.1.0"
+dependencies = [
+ "hardshell-core",
+]
 
 [[package]]
 name = "hardshell-btree"

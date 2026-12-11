@@ -5,8 +5,10 @@
 varints (M0.3), and the silent logging hook with the wrappers over `nadir-core` 0.4 for random
 numbers, property tests, and argument parsing (M0.4). `xtask` runs the project's checks and the
 full gate, `cargo --locked xtask ci` (M0.5), and fuzzes the parsers of outside data with
-`cargo xtask fuzz-smoke`, whose one target so far is the varint decoder (M0.6). No engine code
-exists yet. The plan is in `docs/`, and the next task is M0.7 in `docs/roadmap.md`.
+`cargo xtask fuzz-smoke`, whose one target so far is the varint decoder (M0.6).
+`cargo xtask bench` runs the benchmarks in `hardshell-bench` against a stored baseline and the
+budgets, and `hardshell-core` gained UTC dates for it (M0.7). No engine code exists yet. The plan
+is in `docs/`, and the next task is M0.8 in `docs/roadmap.md`.
 
 hardshellDB is a SQL database engine in Rust, with SQL modeled on PostgreSQL's, reached three
 ways: the embedded `hardshellite` crate, the `hardshell` shell, and the `hardshelldb` server

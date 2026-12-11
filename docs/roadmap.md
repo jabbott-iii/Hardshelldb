@@ -259,7 +259,56 @@ locally and in CI on all six targets, before any engine code exists.
   - Verify: `cargo xtask fuzz-smoke --secs 60 --target varint` (expect 0 failures);
     `cargo test -p xtask --locked fuzz` (expect the planted-panic test to pass)
 
-- [ ] **M0.7 — bench: harness, baseline, and the reference machine**
+- [x] **M0.7 — bench: harness, baseline, and the reference machine**
+  - Note (2026-12-10): built as `docs/subsystems/bench.md` describes, in `bench/src/`, with the
+    runner `bench/benches/main.rs` (a Cargo bench target with `harness = false`) and the `bench`
+    command in `xtask/src/bench.rs`. No package may depend on `hardshell-bench`, so `xtask` runs
+    the runner through `cargo bench` instead of calling it. `hardshell_core::time` came with
+    this task, for the date in a baseline's header, as the user chose on 2026-12-04 (M0.4).
+  - Note (2026-12-10): the first benchmarks are `crc32c/4k`, `varint/encode`, `varint/decode`,
+    `overflow/checked-sum`, `overflow/wrapping-sum`, and `device/fdatasync-4k`, the half of
+    the durable commit budget that measures the drive. The first run that saved
+    `bench/baseline/11th-gen-intel-core-i7-11800h-8c16t-16gib.txt`, on the reference machine
+    at `d52eb75` with this task's changes uncommitted, measured 1.78 GB/s for CRC-32C,
+    180 million and 219 million values/s for varint encoding and decoding, 4.00 billion
+    values/s with overflow checks against 8.38 billion without (a loop that only adds runs at
+    48% of its unchecked speed), and 6.83 ms median and 10.9 ms p99 for `fdatasync`. The timer
+    costs 13 ns per reading.
+  - Note (2026-12-10): the next run of `cargo xtask bench` exited with status 0, every verdict
+    `ok`, and 0 of 9 budgets measured. It measured CRC-32C 23% faster (2.20 GB/s) and
+    `fdatasync` 46% faster (3.68 ms median) than the saving run. Being faster never fails, but
+    differences this large between runs are wider than the 10% threshold, so a baseline saved
+    on a fast run could fail a later, slower one without any code change.
+  - Note (2026-12-10): the code settled what the spec left open. A throughput benchmark reports
+    one rate and no p99, because it times whole repetitions, so only latency benchmarks print a
+    p99. The noise check uses a benchmark's first metric. Baseline lines carry the MAD too.
+    `--save-baseline` keeps the lines of benchmarks the run skipped. Machine detection works on
+    Linux only; on macOS and Windows a machine has no ID, so it has no baseline and checks no
+    budget. `--smoke` and `--data-dir` are options of `cargo xtask bench` too.
+  - Note (2026-12-10): a later `cargo xtask bench` failed (exit status 1). After a change to
+    `bench/src/run.rs` that doesn't touch any benchmark, `varint/encode` measured 144–156 million
+    values/s in four runs, 13–20% under the baseline, with under 2% noise inside each run. With
+    the old `run.rs` it measured 181 and 184 million. Built with every loop aligned to 64 bytes
+    (`-C llvm-args=-align-loops=64`), both versions measured 160–162 million, so the unaligned
+    benchmark measures where the linker places the loop, not only the code in it. In the same
+    run, right after the full gate, both `overflow/` benchmarks were 12–13% under the baseline;
+    rerun on the same binary they were within 4%, so the CPU's heat moves results too.
+  - Note (2026-12-10): the user chose to build benchmarks with every loop aligned to 64 bytes,
+    over failing only on budget and `device/` benchmarks or re-saving the baseline whenever a
+    loop moved. `cargo xtask bench` now adds `-C llvm-args=-align-loops=64` to rustc's flags and
+    builds in `target/bench`, so the gate's builds in `target/` aren't rebuilt
+    (`docs/subsystems/xtask.md`). "Running it" in `docs/subsystems/bench.md` now says to run
+    benchmarks on an idle machine that has cooled down, not right after the gate.
+  - Note (2026-12-10): the baseline was saved again from the aligned build, on the idle
+    reference machine with the CPU at 57 °C. That run measured 2.31 GB/s for CRC-32C, 164
+    million and 244 million values/s for varint encoding and decoding, 4.04 billion values/s
+    with overflow checks against 8.46 billion without (48%), and 3.72 ms median and 4.41 ms p99
+    for `fdatasync`; the timer costs 14 ns per reading. The Verify run right after it exited
+    with status 0, with every verdict `ok` and 0 of 9 budgets measured. Every result was within
+    3% of the baseline except `overflow/wrapping-sum`, which was 10.1% faster (9.31 billion
+    values/s) with ±0.1% noise, so a tight loop can still move by about the threshold between
+    two runs of one binary. `cargo test -p hardshell-bench --locked` passed: 92 unit tests and
+    35 integration and doc tests.
   - Depends: M0.4, M0.5
   - Do:
     - Build the harness and the baseline in `docs/subsystems/bench.md`, with the first
@@ -275,6 +324,14 @@ locally and in CI on all six targets, before any engine code exists.
     `cargo test -p hardshell-bench --locked` (expect the regression-detection test to pass)
 
 - [ ] **M0.8 — ci: CI workflow on Linux, macOS, and Windows**
+  - Note (from M0.7): `cargo xtask bench --smoke` runs each benchmark's setup and one operation,
+    without timing, and exits with status 0 when every benchmark works. It writes
+    `target/bench-data/device-fdatasync-4k.dat`. A timed run on a runner finds no baseline,
+    because a runner's machine ID isn't the reference machine's, so every result is `new` and no
+    budget is checked; on macOS and Windows the machine has no ID at all. The benchmark tests in
+    `bench/src/benches.rs` sync a file and can take a few seconds on a busy disk. `cargo xtask
+    bench` builds in `target/bench` with flags of its own, so a cache of `target/` holds both
+    builds.
   - Note (from M0.11): until CI exists, the gate job in `.github/workflows/release.yml` runs
     rustfmt, Clippy, and the tests itself. Once `ci.yml` runs the full gate, the release gate can
     check instead that CI passed on the tagged commit, as Nadir's does.
@@ -368,6 +425,9 @@ memory limit, and reads back exactly what it wrote after a reopen, on every targ
     suite to pass for both); `cargo --locked xtask ci` (expect every step `ok`)
 
 - [ ] **M1.2 — os: `StdVfs` on macOS and Windows, with sync semantics recorded**
+  - Note (from M0.7): question 4, the reference machine's `fdatasync` time, is measured by the
+    `device/fdatasync-4k` benchmark and recorded in "Budgets" in `docs/00-overview.md`: a
+    3.72 ms median in the run that saved the baseline, and 6.83 ms in an earlier run.
   - Depends: M1.1, M0.8
   - Do:
     - Run the conformance suite on all six targets, and answer the four questions in "File
@@ -790,6 +850,14 @@ it.
   - Verify: `cargo test -p hardshell-exec --locked limits` (expect every test to pass)
 
 - [ ] **M6.6 — api: embedded API v0**
+  - Note (from M0.7): `BUDGETS` in `bench/src/budgets.rs` already holds this task's limits, each
+    against the benchmark name and metric in "Budgets as benchmarks" in
+    `docs/subsystems/bench.md`, so add the benchmarks to `BENCHES` in `bench/src/benches.rs`
+    with exactly those names and metrics. `lookup/pk-warm-8t` and `lookup/pk-warm-1t` report
+    `lookups_per_s`, and `scan/count-filter` reports `rows_per_s`, which need new `Unit`
+    variants; `size/embed` reports `bytes`, a size that neither of the harness's modes measures
+    yet. `device/fdatasync-4k`, the other half of the durable commit budget, exists. Then add the
+    new names to `the_benchmarks_are_the_ones_in_the_spec` in `benches.rs`.
   - Depends: M6.4
   - Do:
     - Build `Database`, `Config`, `Connection`, statements, rows, and transactions in
@@ -815,6 +883,8 @@ it.
   - Verify: `cargo test -p hardshellite --locked --test slt` (expect every suite to pass)
 
 - [ ] **M6.8 — api: SQL-level crash campaign**
+  - Note (from M0.7): the recovery budget in `bench/src/budgets.rs` expects
+    `recovery/default-wal` to report `median_ns`, so make it a latency benchmark.
   - Depends: M6.6, M2.6, M2.7
   - Do:
     - Add an SQL workload to `cargo xtask crash`, as `docs/subsystems/api.md` describes.
@@ -1255,6 +1325,9 @@ accurate.
   - Verify: `cargo test -p hardshelldb --locked startup` (expect every test to pass)
 
 - [ ] **M11.5 — server: simple query protocol**
+  - Note (from M0.7): the server throughput budget in `bench/src/budgets.rs` expects
+    `server/simple-read` to report `reads_per_cpu_s`, which needs a measurement of its own: the
+    harness's throughput mode divides by elapsed time, not by the server's CPU time.
   - Depends: M11.4
   - Do:
     - Build the simple query protocol in `docs/subsystems/server.md`.

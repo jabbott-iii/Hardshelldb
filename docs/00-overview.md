@@ -57,11 +57,26 @@ Bringing any of these back needs a new decision record.
 
 ## Budgets
 
-These are targets, not measurements; nothing has been measured yet. The user set them on
+These are targets, not measurements: no budget's own benchmark exists yet. The user set them on
 2026-12-02. They are measured on the **reference machine**: a laptop with an Intel Core i7-11800H
-(8 cores, 16 threads), 16 GB of RAM, and Linux on x86_64. M0.7 records its storage device, file
-system, and OS version, and `cargo xtask bench` enforces each budget from then on. The durable
-commit budget depends on how fast the storage device flushes, so it is stated relative to that.
+(8 cores, 16 threads), 16 GB of RAM, and Linux on x86_64. M0.7 recorded the rest of it with
+`cargo xtask bench --machine` on 2026-12-10:
+
+- **Storage device:** a Kingston OM8PDP3512B-AI1, a 512 GB NVMe solid-state drive. The benchmark
+  data folder sits in an LVM volume inside a LUKS2-encrypted partition (dm-crypt), so every write
+  is encrypted before it reaches the drive.
+- **File system:** ext4.
+- **OS:** Pop!_OS 24.04 LTS, with Linux 7.2.15-76070215-generic.
+- **Measured `fdatasync` time:** overwriting 4 KiB and calling `sync_data`, which is `fdatasync`
+  on Linux (the `device/fdatasync-4k` benchmark), took a median of 3.72 ms (4.41 ms at the 99th
+  percentile) in the run that saved the baseline, and 3.76 ms (4.32 ms) in the run after it. An
+  earlier run measured 6.83 ms (10.9 ms), so the drive's sync time can vary by about a factor of
+  two between runs.
+
+`cargo xtask bench` enforces each budget on this machine once its benchmark exists ("Budgets as
+benchmarks" in `docs/subsystems/bench.md`). The durable commit budget depends on how fast the
+storage device flushes, so it is stated relative to that, and its check compares the two
+benchmarks from the same run.
 
 | Budget | Target |
 | :- | :- |

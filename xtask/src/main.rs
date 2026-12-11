@@ -14,8 +14,8 @@
 
 //! `xtask` is hardshellDB's own build tool, run as `cargo xtask <command>` through the alias in
 //! `.cargo/config.toml`. It holds the checks of the project's own rules, the full gate that a
-//! change must pass, and the fuzzer; later tasks add the benchmarks' runner, coverage, and the
-//! crash and concurrency campaigns.
+//! change must pass, the fuzzer, and the command that runs the benchmarks; later tasks add
+//! coverage and the crash and concurrency campaigns.
 //!
 //! It is a tool, not part of the engine: it may use any package in the workspace, and nothing
 //! may depend on it. It uses `hardshell-core` for argument parsing and its error trait, and
@@ -36,6 +36,7 @@
 //!     on `cfg!(test)`.
 //!   - [`fuzz`]: `fuzz-smoke`, mutation fuzzing of the [`fuzz_targets`], with inputs from
 //!     [`fuzz_inputs`].
+//!   - [`mod@bench`]: `bench`, which builds and runs the benchmark runner in `hardshell-bench`.
 //! - What the commands read:
 //!   - [`metadata`], over [`json`] and [`cargo`]: the packages and dependencies that
 //!     `cargo metadata` reports.
@@ -57,6 +58,7 @@
 
 #![forbid(unsafe_code)]
 
+mod bench;
 mod cargo;
 mod deps;
 mod error;
@@ -99,6 +101,9 @@ commands:
                       code branches on cfg!(test)
   fuzz-smoke          replay each fuzz target's corpus in fuzz/corpus/<target>/, then fuzz
                       it with mutated inputs, saving failures to fuzz/crashes/<target>/
+  bench [filter]      run the benchmarks whose names contain the filter, or all of them,
+                      compare them with this machine's baseline in bench/baseline/, and
+                      check the budgets on the reference machine
   help                print this message
 
 fuzz-smoke options:
@@ -109,6 +114,13 @@ fuzz-smoke options:
   --max-rss-mb <n>    the limit on peak memory, checked on Linux only (default 2048)
   --replay <file>     run only this saved input through --target; a relative path
                       that isn't found here is read from the workspace root
+
+bench options:
+  --save-baseline     save the results as this machine's baseline; with a filter,
+                      only the matching benchmarks' lines change
+  --smoke             run each benchmark's operation once, without timing it
+  --machine           describe this machine and stop
+  --data-dir <dir>    where benchmarks write their files (default target/bench-data)
 
 Run the full gate as `cargo --locked xtask ci`.
 ";
@@ -137,13 +149,23 @@ fn main() -> ExitCode {
 fn run(mut args: Args, root: &Path, out: &mut dyn Write) -> Result<bool, Error> {
     let command = args.subcommand();
     let help = args.flag("--help") || args.flag("-h");
-    // Only `fuzz-smoke` takes options, so every other command leaves them for `finish` to
-    // reject.
+    // Only `fuzz-smoke` and `bench` take options, so every other command leaves them for
+    // `finish` to reject.
     let fuzz_options = match command.as_deref() {
         Some("fuzz-smoke") => Some(fuzz::Options::take(&mut args)?),
         _ => None,
     };
-    if let Some(argument) = args.finish()?.into_iter().next() {
+    let bench_options = match command.as_deref() {
+        Some("bench") => Some(bench::Options::take(&mut args)?),
+        _ => None,
+    };
+    let mut positional = args.finish()?.into_iter();
+    // Only `bench` takes an argument after the command: its filter.
+    let filter = match bench_options {
+        Some(_) => positional.next(),
+        None => None,
+    };
+    if let Some(argument) = positional.next() {
         return Err(Error::ExtraArgument { argument });
     }
     if help {
@@ -152,6 +174,9 @@ fn run(mut args: Args, root: &Path, out: &mut dyn Write) -> Result<bool, Error> 
     }
     if let Some(options) = fuzz_options {
         return fuzz::run(root, &options, out);
+    }
+    if let Some(options) = bench_options {
+        return Ok(bench::run(root, &options.filter(filter), out)?);
     }
     let Some(command) = command else {
         return Err(Error::MissingCommand);
@@ -197,6 +222,8 @@ mod tests {
             &["-h"],
             &["deps", "--help"],
             &["fuzz-smoke", "--help"],
+            &["bench", "--help"],
+            &["bench", "--smoke", "varint", "--help"],
         ] {
             let (result, out) = run_with(args);
             assert!(result.unwrap(), "{args:?}");
@@ -267,6 +294,32 @@ mod tests {
         let (result, out) = run_with(&["fuzz-smoke", "--target", "varint", "--secs", "0"]);
         assert!(result.unwrap());
         assert!(out.ends_with("\nfuzz-smoke: ok\n"), "{out}");
+    }
+
+    #[test]
+    fn only_bench_takes_bench_options() {
+        let (result, _) = run_with(&["deps", "--save-baseline"]);
+        assert!(matches!(
+            result,
+            Err(Error::Args(ArgsError::Unexpected { argument })) if argument == "--save-baseline"
+        ));
+    }
+
+    #[test]
+    fn bench_takes_one_filter() {
+        let (result, out) = run_with(&["bench", "crc32c", "varint"]);
+        assert!(matches!(result, Err(Error::ExtraArgument { argument }) if argument == "varint"));
+        assert_eq!(out, "");
+    }
+
+    #[test]
+    fn bench_rejects_an_unknown_option() {
+        let (result, out) = run_with(&["bench", "--frobnicate"]);
+        assert!(matches!(
+            result,
+            Err(Error::Args(ArgsError::Unexpected { argument })) if argument == "--frobnicate"
+        ));
+        assert_eq!(out, "");
     }
 
     #[test]

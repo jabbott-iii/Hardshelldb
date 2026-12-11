@@ -1,0 +1,9 @@
+# machine: 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz, 8 cores, 16 threads, 15.3 GiB; recorded 2026-12-10 at v0.1.0-10-gd52eb753ded9-dirty
+# benchmark  metric  median  mad
+crc32c/4k                bytes_per_s    2307584250.0009456 6001263.309868813
+device/fdatasync-4k      median_ns      3720907.180490194 36840.66515337024
+device/fdatasync-4k      p99_ns         4406686.8625819115 171947.40335004497
+overflow/checked-sum     values_per_s   4039565849.2223344 6429983.30674696
+overflow/wrapping-sum    values_per_s   8459117108.536914 23579759.953466415
+varint/decode            values_per_s   243791499.45579317 683624.3319657743
+varint/encode            values_per_s   163627401.11385837 488440.3046886623

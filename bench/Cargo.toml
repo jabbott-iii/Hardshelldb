@@ -24,5 +24,18 @@ readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
 
+[dependencies]
+# The checksum, varints, seeded random numbers, argument parsing, dates, and the
+# error trait. The dependency matrix in `docs/01-architecture.md` lets
+# `hardshell-bench` use any package in layers 0 to 7. The version lets the
+# package publish (ADR-0022).
+hardshell-core = { path = "../crates/core", version = "0.1.0" }
+
+# The runner that `cargo xtask bench` builds and runs, in Cargo's `bench`
+# profile, which inherits the release settings (`docs/subsystems/bench.md`).
+[[bench]]
+name = "main"
+harness = false
+
 [lints]
 workspace = true

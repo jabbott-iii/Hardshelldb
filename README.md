@@ -39,10 +39,13 @@ formatting, lints, tests, the API docs, and the project's own rules on
 dependencies, layers, `unsafe` code, license headers, and test code in
 release builds. `cargo xtask fuzz-smoke` feeds each decoder of outside data
 mutated inputs and saves any input that makes it panic, hang, or break a
-rule; its one target so far is the variable-length integer decoder. No
-engine code exists yet: nothing can store or query data. The plan is in
-[`docs/`](docs/), and the next task is M0.7 in the
-[roadmap](docs/roadmap.md).
+rule; its one target so far is the variable-length integer decoder.
+`cargo xtask bench` measures the checksum, the integer encoding, the cost
+of overflow checks, and the drive's sync time, and fails when a result is
+slower than the baseline saved for that machine, or misses a performance
+budget on the reference machine. No engine code exists yet: nothing can
+store or query data. The plan is in [`docs/`](docs/), and the next task is
+M0.8 in the [roadmap](docs/roadmap.md).
 
 The project restarted on December 2, 2026: commit `5140b23` removed the
 earlier workspace and plan, and the plan was rewritten the same day
