@@ -71,10 +71,11 @@ so they can fill them in.
 - **Test layout:** unit tests beside the code; integration tests in each crate's `tests/`; SQL
   behavior in `tests/slt/<area>/<feature>.slt`, matched by SQLSTATE codes, never message text;
   and fuzz seeds in `fuzz/corpus/<target>/` ("Tests" in `CONTRIBUTING.md`). Only
-  `hardshell-core` and `xtask` have tests so far: unit tests, and integration tests in
-  `crates/core/tests/` (M0.4) and `xtask/tests/` (M0.5). `xtask` is a binary, so its unit tests
-  sit in each module, and its check tests build small workspaces in temporary folders. Property
-  tests use `hardshell_core::testing`, and a failure replays from the seed in `NADIR_SEED`
+  `hardshell-core`, `xtask`, and `hardshell-bench` have tests so far: unit tests, and integration
+  tests in `crates/core/tests/` (M0.4), `xtask/tests/` (M0.5), and `bench/tests/` (M0.7).
+  `xtask` is a binary, so its unit tests sit in each module, and its check tests build small
+  workspaces in temporary folders. Property tests use `hardshell_core::testing`, and a failure
+  replays from the seed in `NADIR_SEED`
 
 ## Decisions that are the user's
 
