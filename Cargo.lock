@@ -66,9 +66,9 @@ version = "0.1.0"
 
 [[package]]
 name = "nadir-core"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a627f0e13027c13e1a6dc40c5d172f5ea1ebc4c6c0a733ad976f83bd8f1ad306"
+checksum = "c16ae02c20fa8b437407284839a183767ee21508478f690a2381a85fb13d0811"
 
 [[package]]
 name = "xtask"
