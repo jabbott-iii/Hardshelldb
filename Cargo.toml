@@ -51,7 +51,7 @@ categories = ["database-implementations"]
 # The one crate from outside the workspace (ADR-0004, first-party dependencies
 # only). Only `hardshell-core` depends on it, behind its wrapper modules.
 [workspace.dependencies]
-nadir-core = "0.4"
+nadir-core = "0.5"
 
 # Every member inherits these with `[lints] workspace = true`. They warn, and the
 # full gate turns warnings into errors (`clippy -- -D warnings`).
